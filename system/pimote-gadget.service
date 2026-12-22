@@ -1,0 +1,13 @@
+[Unit]
+Description=pimote USB gadget (keyboard + power keys)
+After=sys-kernel-config.mount systemd-udevd.service
+Requires=sys-kernel-config.mount
+Before=pimote.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/pimote-gadget.sh
+
+[Install]
+WantedBy=multi-user.target

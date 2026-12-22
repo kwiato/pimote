@@ -1,0 +1,99 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// /dev/hidg1 is the System Control function built by hid-gadget.sh: one-byte
+// reports, bit 0 = Power Down, bit 1 = Sleep, bit 2 = Wake Up. These are the
+// codes the power/sleep keys of a real keyboard send; the PC's OS decides what
+// they do (Linux: logind HandlePowerKey/HandleSuspendKey, Windows: Power Options).
+const (
+	bitPowerDown = 0x01
+	bitSleep     = 0x02
+	keyHold      = 100 * time.Millisecond
+	writeTimeout = 500 * time.Millisecond
+)
+
+var (
+	errNoMAC    = errors.New("no_mac")
+	errNoHID    = errors.New("no_hid")
+	errPCOff    = errors.New("pc_not_listening")
+	hidMu       sync.Mutex
+	hidPowerDev = envOr("PIMOTE_HID_POWER", "/dev/hidg1")
+	udcGlob     = envOr("PIMOTE_UDC_GLOB", "/sys/class/udc/*/state")
+)
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// udcState: "configured" = the PC enumerated the gadget and takes reports,
+// "suspended" = the host put the bus to sleep (PC asleep, or off with USB
+// standby power), "not attached" = no host. "" = no UDC (overlay inactive).
+func udcState() string {
+	files, _ := filepath.Glob(udcGlob)
+	if len(files) == 0 {
+		return ""
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// pressPower presses and releases a system-control key. When the host is not
+// reading (asleep, off, unplugged) the write would block forever, so the file
+// is opened non-blocking and bounded by a deadline.
+func pressPower(bit byte) error {
+	hidMu.Lock()
+	defer hidMu.Unlock()
+	f, err := os.OpenFile(hidPowerDev, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return errNoHID
+	}
+	if err != nil {
+		return mapHIDErr(err)
+	}
+	defer f.Close()
+	if err := writeReport(f, []byte{bit}); err != nil {
+		return err
+	}
+	time.Sleep(keyHold)
+	// A release lost because the PC already started sleeping is harmless:
+	// the host resets the report state on resume.
+	_ = writeReport(f, []byte{0})
+	return nil
+}
+
+func writeReport(f *os.File, r []byte) error {
+	if err := f.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
+		// Not pollable (should not happen with hidg): plain write.
+		_, err := f.Write(r)
+		return mapHIDErr(err)
+	}
+	_, err := f.Write(r)
+	return mapHIDErr(err)
+}
+
+func mapHIDErr(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, syscall.EAGAIN),
+		errors.Is(err, syscall.ESHUTDOWN), errors.Is(err, syscall.EPIPE),
+		errors.Is(err, syscall.ENXIO):
+		return errPCOff
+	}
+	return err
+}

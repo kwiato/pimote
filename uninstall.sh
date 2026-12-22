@@ -1,36 +1,25 @@
 #!/usr/bin/env bash
-#
-# Uninstall PC Remote. Stops and removes the services and system files.
-# By default it KEEPS your config and password (~/.config/pc-remote).
-# To remove those too:  ./uninstall.sh --purge
-
+# Remove pimote. --purge also deletes the settings, the password, the service
+# user and the dtoverlay line in config.txt.
 set -euo pipefail
-c_ok()   { printf '\033[32m✓\033[0m %s\n' "$*"; }
-c_info() { printf '\033[36m•\033[0m %s\n' "$*"; }
-
-[[ "${EUID}" -ne 0 ]] || { echo "Run as a normal user, not root." >&2; exit 1; }
-
-PURGE=0
-[[ "${1:-}" == "--purge" ]] && PURGE=1
-
-for svc in pc-remote.service hid-gadget.service; do
-    sudo systemctl disable --now "$svc" >/dev/null 2>&1 || true
-    sudo rm -f "/etc/systemd/system/$svc"
-    c_ok "Removed service $svc"
-done
-sudo systemctl daemon-reload
-
-sudo rm -f /usr/local/bin/hid-gadget.sh
-c_ok "Removed /usr/local/bin/hid-gadget.sh"
-
-rm -rf "$HOME/pc-remote"
-c_ok "Removed $HOME/pc-remote"
-
-if [[ "$PURGE" -eq 1 ]]; then
-    rm -rf "$HOME/.config/pc-remote"
-    c_ok "Removed config and password (~/.config/pc-remote)"
-else
-    c_info "Kept config and password in ~/.config/pc-remote (use --purge to delete)."
+[[ $EUID -eq 0 ]] || { echo "Run as root: sudo ./uninstall.sh [--purge]" >&2; exit 1; }
+systemctl disable --now pimote.service pimote-gadget.service 2>/dev/null || true
+G=/sys/kernel/config/usb_gadget/pimote
+if [[ -d $G ]]; then
+    echo "" > "$G/UDC" 2>/dev/null || true
+    rm -f "$G"/configs/c.1/hid.usb* 2>/dev/null || true
+    rmdir "$G"/configs/c.1/strings/0x409 "$G"/configs/c.1 "$G"/functions/hid.usb* "$G"/strings/0x409 "$G" 2>/dev/null || true
 fi
-
-c_info "Left dtoverlay=dwc2 in config.txt untouched (remove it manually if you want)."
+rm -f /etc/systemd/system/pimote.service /etc/systemd/system/pimote-gadget.service \
+      /usr/local/sbin/pimote-gadget.sh /usr/local/bin/pimote \
+      /etc/udev/rules.d/70-pimote-hidg.rules /etc/sysctl.d/60-pimote-ping.conf
+systemctl daemon-reload
+echo "pimote removed."
+if [[ ${1:-} == --purge ]]; then
+    rm -rf /var/lib/pimote
+    id pimote >/dev/null 2>&1 && userdel pimote
+    for p in /boot/firmware/config.txt /boot/config.txt; do
+        [[ -f $p ]] && sed -i '/^# pimote: USB device mode/d; /^dtoverlay=dwc2,dr_mode=peripheral$/d' "$p"
+    done
+    echo "Settings, user and dtoverlay removed (reboot to drop the USB device mode)."
+fi

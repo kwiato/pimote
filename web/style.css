@@ -1,0 +1,28 @@
+:root { font: 16px/1.4 system-ui, sans-serif; --accent: #2563eb; --bad: #dc2626; --line: #8884; }
+body { margin: 0; }
+main { max-width: 32rem; margin: 0 auto; padding: 1rem; }
+header { display: flex; justify-content: space-between; align-items: center; }
+h1 { font-size: 1.4rem; margin: .5rem 0 1rem; }
+h2 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
+label { display: block; margin-bottom: .25rem; }
+input, select, button { font: inherit; padding: .6rem .8rem; border-radius: .5rem; border: 1px solid var(--line); }
+button { background: var(--accent); color: #fff; border-color: transparent; cursor: pointer; }
+button.ghost { background: none; color: inherit; border-color: var(--line); }
+button.danger { background: var(--bad); }
+button:disabled { opacity: .5; }
+#login-form { display: grid; gap: .5rem; }
+.card { border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; }
+.state { display: flex; gap: .75rem; align-items: center; }
+.state small { display: block; opacity: .7; }
+.dot { width: .9rem; height: .9rem; border-radius: 50%; background: #888; flex: none; }
+.dot.on { background: #16a34a; } .dot.sleep { background: #d97706; } .dot.off { background: #6b7280; }
+.actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .5rem; margin-top: 1rem; }
+.actions button { padding: 1rem; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.list { list-style: none; padding: 0; margin: 0 0 .5rem; }
+.list li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.list.small li { font-size: .85rem; }
+.list li span { flex: 1; }
+.msg { min-height: 1.4em; margin: .5rem 0; }
+.msg.err { color: var(--bad); }
+.hint { opacity: .7; font-size: .85rem; margin: 0 0 .5rem; }

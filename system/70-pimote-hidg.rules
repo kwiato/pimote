@@ -1,0 +1,3 @@
+# HID gadget nodes belong to the pimote service user only (no world access:
+# whoever can write /dev/hidg* can type on, or power off, the PC).
+KERNEL=="hidg[0-9]*", OWNER="pimote", GROUP="pimote", MODE="0600"

@@ -1,245 +1,164 @@
 #!/usr/bin/env bash
 #
-# PC Remote installer for Raspberry Pi (Zero 2 W / any Pi with USB OTG).
-# Run as a NORMAL user (not root) from the repo directory:
+# pimote installer for a Raspberry Pi with USB OTG (Zero 2 W, Zero W).
+# Tested target: DietPi and Raspberry Pi OS Lite (Debian 13 "trixie").
 #
-#     ./install.sh
+#     sudo ./install.sh            from a clone or an unpacked release
+#     curl -fsSL https://raw.githubusercontent.com/kwiato/pimote/master/get.sh | bash
 #
-# The script calls sudo itself where needed. Safe to re-run — it is idempotent
-# (e.g. to change the password, MAC, or keyboard layout later).
+# Safe to re-run: it keeps the current settings as defaults, keeps the
+# password unless you ask to change it, and only updates what differs.
+# The binary comes from ./dist/pimote-linux-<arch> when present (local build),
+# otherwise from the latest GitHub release, checked against its SHA256SUMS.
 
 set -euo pipefail
 
-# --- pretty output -----------------------------------------------------------
-c_ok()   { printf '\033[32m✓\033[0m %s\n' "$*"; }
-c_info() { printf '\033[36m•\033[0m %s\n' "$*"; }
-c_warn() { printf '\033[33m!\033[0m %s\n' "$*"; }
-c_err()  { printf '\033[31m✗\033[0m %s\n' "$*" >&2; }
-die()    { c_err "$*"; exit 1; }
+ok()   { printf '\033[32m✓\033[0m %s\n' "$*"; }
+info() { printf '\033[36m•\033[0m %s\n' "$*"; }
+warn() { printf '\033[33m!\033[0m %s\n' "$*"; }
+die()  { printf '\033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO="kwiato/pimote"
+STATE=/var/lib/pimote
+BIN=/usr/local/bin/pimote
+SVC_USER=pimote
 
-# --- sanity ------------------------------------------------------------------
-[[ "$(uname -s)" == "Linux" ]] || die "This installer only runs on Raspberry Pi OS (Linux). The USB gadget setup is kernel-level."
-[[ "${EUID}" -ne 0 ]] || die "Don't run as root. Run as a normal user: ./install.sh (I'll use sudo myself)."
-command -v sudo >/dev/null || die "sudo not found."
-command -v python3 >/dev/null || die "python3 not found."
+[[ "$(uname -s)" == Linux ]] || die "Linux only (the USB gadget is a kernel feature)."
+[[ $EUID -eq 0 ]] || die "Run as root: sudo ./install.sh"
+command -v systemctl >/dev/null || die "systemd required."
 
-TARGET_USER="$(id -un)"
-TARGET_HOME="$HOME"
-CFG_DIR="$TARGET_HOME/.config/pc-remote"
-APP_DIR="$TARGET_HOME/pc-remote"
-
-echo
-c_info "Installing PC Remote for user: $TARGET_USER ($TARGET_HOME)"
-echo
-
-# --- 1. configuration questions ----------------------------------------------
-# Read existing values so a re-run can offer them as defaults.
-OLD_MAC=""; OLD_LAYOUT=""
-if [[ -f "$CFG_DIR/config.env" ]]; then
-    OLD_MAC="$(sed -n 's/^PC_MAC=//p' "$CFG_DIR/config.env" | head -1)"
-    OLD_LAYOUT="$(sed -n 's/^KEYBOARD_LAYOUT=//p' "$CFG_DIR/config.env" | head -1)"
-fi
-
-mac_prompt="PC Ethernet MAC (for Wake-on-LAN), e.g. AA:BB:CC:DD:EE:FF"
-[[ -n "$OLD_MAC" ]] && mac_prompt="$mac_prompt [Enter = keep $OLD_MAC]"
-
-PC_MAC=""
-while true; do
-    read -rp "› $mac_prompt: " PC_MAC
-    PC_MAC="${PC_MAC:-$OLD_MAC}"
-    # dashes -> colons, lowercase -> uppercase
-    PC_MAC="$(echo "$PC_MAC" | tr 'a-f-' 'A-F:')"
-    if [[ -z "$PC_MAC" ]]; then
-        c_warn "Empty MAC — the 'Wake PC' button won't work, the rest will. You can add a MAC later in $CFG_DIR/config.env."
-        break
-    elif [[ "$PC_MAC" =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]]; then
-        c_ok "MAC: $PC_MAC"
-        break
-    else
-        c_warn "That doesn't look like a MAC (expected 6 hex pairs). Try again or press Enter to skip."
-        OLD_MAC=""
-    fi
-done
-
-# Keyboard layout active on the Windows side.
-DEF_LAYOUT="${OLD_LAYOUT:-pl}"
-echo
-c_info "Keyboard layout on the Windows side (affects how typed characters land):"
-echo "    1) Polish (Programmers) — US base + ą/ć/ł… via AltGr"
-echo "    2) US English          — ASCII only"
-read -rp "› Choose 1/2 [default: $([[ "$DEF_LAYOUT" == us ]] && echo 2 || echo 1)]: " LAYOUT_CHOICE
-case "$LAYOUT_CHOICE" in
-    1) KEYBOARD_LAYOUT=pl ;;
-    2) KEYBOARD_LAYOUT=us ;;
-    "") KEYBOARD_LAYOUT="$DEF_LAYOUT" ;;
-    *) c_warn "Unknown choice — using default ($DEF_LAYOUT)."; KEYBOARD_LAYOUT="$DEF_LAYOUT" ;;
+case "$(uname -m)" in
+    aarch64) ARCH=arm64 ;;
+    armv7l)  ARCH=armv7 ;;
+    armv6l)  ARCH=armv6 ;;
+    x86_64)  ARCH=amd64 ;;   # for trying the API on a PC; no gadget there
+    *) die "Unsupported CPU: $(uname -m)" ;;
 esac
-c_ok "Keyboard layout: $KEYBOARD_LAYOUT"
 
-read -rp "› Web panel port [5000]: " REMOTE_PORT
-REMOTE_PORT="${REMOTE_PORT:-5000}"
+# --- 1. questions ------------------------------------------------------------
+cfg_get() { [[ -f $STATE/config.json ]] && sed -n "s/.*\"$1\": *\"\\([^\"]*\\)\".*/\\1/p" "$STATE/config.json" | head -1 || true; }
+OLD_MAC="$(cfg_get pc_mac)"; OLD_HOST="$(cfg_get pc_host)"; OLD_LISTEN="$(cfg_get listen)"
+OLD_LAN=n; [[ -f $STATE/config.json ]] && grep -q '192.168.0.0/16' "$STATE/config.json" && OLD_LAN=y
 
-# Panel password — gates the whole web panel. Required (without it the panel
-# would be open to anyone who can reach the port).
-echo
-c_info "Panel password — protects the web panel. You type it once on your phone."
-PANEL_PW=""
-if [[ -f "$CFG_DIR/panel.secret" ]]; then
-    read -rsp "› Panel password (Enter = keep current): " PANEL_PW; echo
-else
-    while [[ -z "$PANEL_PW" ]]; do
-        read -rsp "› Set a panel password: " PANEL_PW; echo
-        [[ -z "$PANEL_PW" ]] && c_warn "Required — without it the panel can't be unlocked."
-    done
-    read -rsp "› Repeat panel password: " PANEL_PW2; echo
-    [[ "$PANEL_PW" == "$PANEL_PW2" ]] || die "Passwords don't match. Re-run ./install.sh."
-    unset PANEL_PW2
-fi
+ask() { # ask VAR "prompt" default
+    local __v; read -rp "› $2${3:+ [$3]}: " __v; printf -v "$1" '%s' "${__v:-$3}"
+}
 
 echo
-c_info "Windows login password (for the '🔑 Log in' button). Optional."
-c_info "Stored ENCRYPTED with your panel password in $CFG_DIR/login.secret.enc."
-read -rsp "› Windows password (Enter = skip / keep current): " WIN_PASS; echo
-
-# --- 2. system dependencies --------------------------------------------------
-echo
-c_info "Installing dependencies (python3-flask, python3-cryptography, wakeonlan)…"
-sudo apt-get update -qq
-sudo apt-get install -y -qq python3-flask python3-cryptography wakeonlan
-c_ok "Dependencies ready."
-
-# --- 3. application files ----------------------------------------------------
-mkdir -p "$APP_DIR"
-cp "$REPO_DIR/pc-remote/app.py" "$REPO_DIR/pc-remote/hid_keyboard.py" \
-   "$REPO_DIR/pc-remote/crypto_secret.py" "$APP_DIR/"
-c_ok "App installed to $APP_DIR"
-
-# --- 4. config.env -----------------------------------------------------------
-mkdir -p "$CFG_DIR"
-chmod 700 "$CFG_DIR"
-cat > "$CFG_DIR/config.env" <<EOF
-# Generated by install.sh — edit then: sudo systemctl restart pc-remote
-PC_MAC=$PC_MAC
-# Binds to all interfaces; access is gated by the panel password + API token.
-REMOTE_HOST=0.0.0.0
-REMOTE_PORT=$REMOTE_PORT
-KEYBOARD_LAYOUT=$KEYBOARD_LAYOUT
-EOF
-chmod 600 "$CFG_DIR/config.env"
-c_ok "Config written: $CFG_DIR/config.env"
-
-# --- 4b. secrets (panel password, API token, encrypted Windows password) -----
-# All crypto lives in crypto_secret.py so we never reinvent it in bash.
-export PC_REMOTE_CFG_DIR="$CFG_DIR"
-SECRET_TOOL="python3 $APP_DIR/crypto_secret.py"
-
-# Panel password hash. PANEL_PW is empty only when re-running and keeping it.
-if [[ -n "$PANEL_PW" ]]; then
-    PANEL_PW="$PANEL_PW" $SECRET_TOOL set-panel
-    c_ok "Panel password set."
-fi
-
-# The panel password we'll use to encrypt the Windows password. If the user
-# kept the existing one (PANEL_PW empty) but wants to set a Windows password,
-# we must learn it now to derive the encryption key — ask and verify it.
-PANEL_FOR_ENC="$PANEL_PW"
-if [[ -z "$PANEL_FOR_ENC" && -n "$WIN_PASS" ]]; then
-    read -rsp "› Current panel password (needed to encrypt the Windows password): " PANEL_FOR_ENC; echo
-    PANEL_PW="$PANEL_FOR_ENC" $SECRET_TOOL verify-panel || die "Wrong panel password."
-fi
-
-if [[ -n "$WIN_PASS" ]]; then
-    PANEL_PW="$PANEL_FOR_ENC" WIN_PW="$WIN_PASS" $SECRET_TOOL set-windows
-    c_ok "Windows password encrypted (login.secret.enc)."
-    rm -f "$CFG_DIR/login.secret"   # drop any old plaintext from earlier versions
-elif [[ -n "$PANEL_PW" && -f "$CFG_DIR/login.secret.enc" ]]; then
-    # Panel password changed but no new Windows password given: the old
-    # ciphertext can no longer be decrypted with the new key.
-    rm -f "$CFG_DIR/login.secret.enc"
-    c_warn "Panel password changed — stored Windows password dropped. Re-run to set it again."
-elif [[ -f "$CFG_DIR/login.secret" ]]; then
-    c_warn "Found an old plaintext login.secret — re-run and enter the Windows password to encrypt it."
-elif [[ ! -f "$CFG_DIR/login.secret.enc" ]]; then
-    c_info "No Windows password — the 'Log in' button stays disabled. Add one by re-running."
-fi
-unset WIN_PASS PANEL_PW PANEL_FOR_ENC
-
-# API token for automation (e.g. a Glance "Wake PC" tile). Kept across re-runs.
-API_TOKEN_VAL="$($SECRET_TOOL gen-token)"
-c_ok "API token ready (for Glance / scripts)."
-
-# --- 5. USB gadget: config.txt ----------------------------------------------
-# config.txt path differs between Pi OS versions.
-BOOT_CFG=""
-for p in /boot/firmware/config.txt /boot/config.txt; do
-    [[ -f "$p" ]] && { BOOT_CFG="$p"; break; }
+info "pimote installer ($ARCH)"
+while :; do
+    ask PC_MAC "PC network card MAC (Wake-on-LAN), e.g. AA:BB:CC:DD:EE:FF" "$OLD_MAC"
+    PC_MAC="$(tr 'a-f-' 'A-F:' <<<"$PC_MAC")"
+    [[ -z $PC_MAC || $PC_MAC =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]] && break
+    warn "Not a MAC address (6 hex pairs). Enter to skip."
 done
+[[ -z $PC_MAC ]] && warn "No MAC: 'Turn on' stays disabled until you re-run this."
+ask PC_HOST "PC IP or hostname, for the on/off status (optional)" "$OLD_HOST"
+OLD_PORT="${OLD_LISTEN##*:}"
+ask PORT "Panel port" "${OLD_PORT:-5000}"
+[[ $PORT =~ ^[0-9]+$ ]] && (( PORT > 0 && PORT < 65536 )) || die "Bad port: $PORT"
+ask LAN "Allow the local network too, not only Tailscale? (y/n)" "$OLD_LAN"
 
-NEED_REBOOT=0
-if [[ -z "$BOOT_CFG" ]]; then
-    c_warn "Couldn't find config.txt — add 'dtoverlay=dwc2,dr_mode=peripheral' manually."
-elif grep -q '^dtoverlay=dwc2,dr_mode=peripheral' "$BOOT_CFG"; then
-    c_ok "config.txt: dtoverlay=dwc2 already set ($BOOT_CFG)."
+# --- 2. binary ---------------------------------------------------------------
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+if [[ -x $REPO_DIR/dist/pimote-linux-$ARCH ]]; then
+    cp "$REPO_DIR/dist/pimote-linux-$ARCH" "$TMP/pimote"
+    ok "Using local build dist/pimote-linux-$ARCH"
 else
-    echo 'dtoverlay=dwc2,dr_mode=peripheral' | sudo tee -a "$BOOT_CFG" >/dev/null
-    c_ok "Added dtoverlay=dwc2 to $BOOT_CFG"
+    URL="https://github.com/$REPO/releases/latest/download"
+    info "Downloading pimote-linux-$ARCH from the latest release…"
+    curl -fsSL "$URL/pimote-linux-$ARCH" -o "$TMP/pimote-linux-$ARCH" || die "Download failed (no release yet? build locally: make dist)."
+    curl -fsSL "$URL/SHA256SUMS" -o "$TMP/SHA256SUMS" || die "Could not fetch SHA256SUMS."
+    (cd "$TMP" && grep " pimote-linux-$ARCH\$" SHA256SUMS | sha256sum -c --quiet -) || die "Checksum mismatch: refusing to install."
+    mv "$TMP/pimote-linux-$ARCH" "$TMP/pimote"
+    ok "Downloaded and verified."
+fi
+install -m 0755 "$TMP/pimote" "$BIN"
+ok "Installed $BIN ($("$BIN" version))"
+
+# --- 3. service user, state, config ----------------------------------------
+if ! id "$SVC_USER" >/dev/null 2>&1; then
+    useradd --system --home-dir "$STATE" --no-create-home --shell /usr/sbin/nologin "$SVC_USER"
+    ok "Created system user $SVC_USER"
+fi
+install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$STATE"
+LANFLAG=(); [[ ${LAN,,} == y* ]] && LANFLAG=(-lan)
+PIMOTE_DIR=$STATE "$BIN" init -mac "$PC_MAC" -host "$PC_HOST" -listen ":$PORT" "${LANFLAG[@]}" >/dev/null
+ok "Config: $STATE/config.json"
+
+if [[ -f $STATE/auth.json ]]; then
+    ask CHPW "Change the password? This logs out every device (y/n)" n
+else
+    CHPW=y; info "Set the password for the panel and the phone app (8+ characters)."
+fi
+if [[ ${CHPW,,} == y* ]]; then
+    until PIMOTE_DIR=$STATE "$BIN" passwd </dev/tty; do warn "Try again."; done
+fi
+
+# --- 4. ICMP for the status ping --------------------------------------------
+# iputils ping runs unprivileged through ICMP datagram sockets when the
+# service's group is inside net.ipv4.ping_group_range (Debian default: all).
+command -v ping >/dev/null || { apt-get update -qq && apt-get install -y -qq iputils-ping; }
+read -r lo hi < /proc/sys/net/ipv4/ping_group_range
+gid="$(id -g "$SVC_USER")"
+if (( gid < lo || gid > hi )); then
+    echo "net.ipv4.ping_group_range = $gid $gid" > /etc/sysctl.d/60-pimote-ping.conf
+    sysctl -q -p /etc/sysctl.d/60-pimote-ping.conf
+    ok "Allowed unprivileged ping for group $SVC_USER"
+fi
+
+# --- 5. USB gadget -----------------------------------------------------------
+NEED_REBOOT=0
+BOOT_CFG=""
+for p in /boot/firmware/config.txt /boot/config.txt; do [[ -f $p ]] && { BOOT_CFG=$p; break; }; done
+if [[ -z $BOOT_CFG ]]; then
+    warn "config.txt not found: add 'dtoverlay=dwc2,dr_mode=peripheral' under [all] yourself."
+elif grep -q '^dtoverlay=dwc2' "$BOOT_CFG"; then
+    ok "config.txt already has dtoverlay=dwc2"
+else
+    # [all] first: the file may end inside a [pi4]-style filter section, and
+    # an overlay there would not load on a Zero.
+    printf '\n[all]\n# pimote: USB device mode for the HID gadget\ndtoverlay=dwc2,dr_mode=peripheral\n' >> "$BOOT_CFG"
+    ok "Added dtoverlay=dwc2 to $BOOT_CFG"
     NEED_REBOOT=1
 fi
 
-# --- 6. gadget script + service ----------------------------------------------
-sudo cp "$REPO_DIR/usr-local-bin/hid-gadget.sh" /usr/local/bin/hid-gadget.sh
-sudo chmod +x /usr/local/bin/hid-gadget.sh
-# Substitute the panel user so the gadget script can chown /dev/hidg0 to it
-# (0600) instead of leaving the HID device world-writable.
-TMP_HID="$(mktemp)"
-sed -e "s|__USER__|$TARGET_USER|g" \
-    "$REPO_DIR/systemd/hid-gadget.service" > "$TMP_HID"
-sudo cp "$TMP_HID" /etc/systemd/system/hid-gadget.service
-rm -f "$TMP_HID"
-c_ok "HID gadget installed (device owned by $TARGET_USER, chmod 600)."
+install -m 0755 "$REPO_DIR/system/pimote-gadget.sh" /usr/local/sbin/pimote-gadget.sh
+install -m 0644 "$REPO_DIR/system/70-pimote-hidg.rules" /etc/udev/rules.d/70-pimote-hidg.rules
+install -m 0644 "$REPO_DIR/system/pimote-gadget.service" /etc/systemd/system/pimote-gadget.service
+install -m 0644 "$REPO_DIR/system/pimote.service" /etc/systemd/system/pimote.service
+udevadm control --reload-rules || true
 
-# --- 7. panel service (fill user/paths into the template) --------------------
-TMP_SVC="$(mktemp)"
-sed -e "s|__USER__|$TARGET_USER|g" -e "s|__HOME__|$TARGET_HOME|g" \
-    "$REPO_DIR/systemd/pc-remote.service" > "$TMP_SVC"
-sudo cp "$TMP_SVC" /etc/systemd/system/pc-remote.service
-rm -f "$TMP_SVC"
-c_ok "Panel service installed (User=$TARGET_USER)."
+# Older pimote (Python, pc-remote + hid-gadget services) would fight over the
+# USB controller and the port.
+for old in pc-remote hid-gadget; do
+    if [[ -f /etc/systemd/system/$old.service ]]; then
+        systemctl disable --now "$old.service" >/dev/null 2>&1 || true
+        rm -f "/etc/systemd/system/$old.service"
+        ok "Removed old $old.service"
+    fi
+done
+rm -f /usr/local/bin/hid-gadget.sh
+[[ -f /etc/systemd/system/synchrofazotron-hid-gadget.service ]] && \
+    warn "The Synchrofazotron remote-keyboard plugin is installed: only one gadget can own the USB port. pimote takes it over at boot."
 
-# --- 8. start services -------------------------------------------------------
-sudo systemctl daemon-reload
-sudo systemctl enable hid-gadget.service >/dev/null 2>&1 || true
-sudo systemctl enable pc-remote.service  >/dev/null 2>&1 || true
-
-if [[ "$NEED_REBOOT" -eq 1 ]]; then
-    c_warn "config.txt changed — the USB gadget will only come up after a REBOOT."
+systemctl daemon-reload
+systemctl enable pimote-gadget.service pimote.service >/dev/null 2>&1
+if (( NEED_REBOOT )); then
+    systemctl restart pimote.service
 else
-    # The gadget is best (re)started on a fresh boot, but if the overlay was
-    # already present, try to bring it up now.
-    sudo systemctl restart hid-gadget.service || c_warn "hid-gadget didn't start — check the USB cable/port and 'journalctl -u hid-gadget'."
-    sudo systemctl restart pc-remote.service  || true
+    systemctl restart pimote-gadget.service || warn "Gadget did not start: journalctl -u pimote-gadget"
+    systemctl restart pimote.service
 fi
+sleep 1
+systemctl is-active --quiet pimote.service && ok "pimote is running" || warn "pimote did not start: journalctl -u pimote"
 
 # --- summary -----------------------------------------------------------------
-echo
-c_ok "Done."
 IP="$(command -v tailscale >/dev/null && tailscale ip -4 2>/dev/null | head -1 || true)"
-[[ -z "$IP" ]] && IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 echo
-echo "  Panel:  http://${IP:-<pi-ip>}:$REMOTE_PORT  (unlock with your panel password)"
-echo "  Config: $CFG_DIR/config.env"
-echo "  Logs:   journalctl -u pc-remote -f"
-echo
-echo "  API token (for Glance / scripts — send as 'Authorization: Bearer <token>'):"
-echo "    $API_TOKEN_VAL"
-echo "  Example — wake the PC:"
-echo "    curl -X POST -H \"Authorization: Bearer $API_TOKEN_VAL\" http://${IP:-<pi-ip>}:$REMOTE_PORT/wake"
-echo
-if [[ "$NEED_REBOOT" -eq 1 ]]; then
-    c_warn "Reboot now to activate the USB gadget:  sudo reboot"
-fi
-if ! command -v tailscale >/dev/null; then
-    c_info "Tailscale not found — to reach the panel remotely, install it (README, step 2)."
-fi
+echo "  Panel:   http://${IP:-<tailscale-ip>}:$PORT"
+echo "  Status:  pimote status        Logs: journalctl -u pimote -f"
+command -v tailscale >/dev/null || info "Tailscale is not installed: without it (or -lan) nothing but the Pi itself can reach the panel."
+(( NEED_REBOOT )) && warn "Reboot once to enable the USB gadget: sudo reboot"
+exit 0

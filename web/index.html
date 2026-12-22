@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>pimote</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section id="login" hidden>
+    <h1>pimote</h1>
+    <form id="login-form">
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <button type="submit">Log in</button>
+      <p id="login-msg" class="msg" role="status"></p>
+    </form>
+  </section>
+
+  <section id="app" hidden>
+    <header>
+      <h1>pimote</h1>
+      <button id="logout" class="ghost" type="button">Log out</button>
+    </header>
+
+    <div class="card state">
+      <span id="dot" class="dot"></span>
+      <div>
+        <strong id="state">…</strong>
+        <small id="state-detail"></small>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button type="button" data-action="wake">Turn on</button>
+      <button type="button" data-action="sleep">Sleep</button>
+      <button type="button" data-action="poweroff" class="danger">Power off</button>
+    </div>
+    <p id="action-msg" class="msg" role="status"></p>
+
+    <h2>Schedule</h2>
+    <p class="hint">Times are the Pi's local time (<span id="tz"></span>).</p>
+    <ul id="schedule" class="list"></ul>
+    <form id="add-entry" class="row">
+      <select id="e-action" aria-label="Action">
+        <option value="wake">Turn on</option>
+        <option value="sleep">Sleep</option>
+        <option value="poweroff">Power off</option>
+      </select>
+      <input id="e-time" type="time" required aria-label="Time">
+      <select id="e-days" aria-label="Days">
+        <option value="">Every day</option>
+        <option value="1,2,3,4,5">Mon–Fri</option>
+        <option value="0,6">Sat–Sun</option>
+      </select>
+      <button type="submit">Add</button>
+    </form>
+
+    <h2>Devices</h2>
+    <ul id="devices" class="list"></ul>
+
+    <h2>Recent actions</h2>
+    <ul id="log" class="list small"></ul>
+  </section>
+</main>
+<script src="app.js" type="module"></script>
+</body>
+</html>
