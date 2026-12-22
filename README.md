@@ -146,7 +146,7 @@ All endpoints except login need `Authorization: Bearer <token>`.
 In phase `waiting` it has not been sent yet, in phase `sent` the Pi waits for the
 PC: for a ping after a wake, for no ping after a sleep or power off. A new command
 gets `409 busy` until then, until a cancel, or until the time is up (wake 90 s,
-sleep 30 s, power off 60 s; then `failure` says `pc_did_not_react`).
+sleep 30 s, power off 3 min; then `failure` says `pc_did_not_react`).
 
 For a Glance tile or a script, log in once with curl and keep the token:
 

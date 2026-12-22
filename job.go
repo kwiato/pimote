@@ -34,7 +34,9 @@ var (
 	settleTimeout = map[string]time.Duration{
 		"wake":     90 * time.Second, // a cold boot, up to the network
 		"sleep":    30 * time.Second,
-		"poweroff": 60 * time.Second,
+		// The PC answers ping until its apps are closed, and systemd gives a
+		// user session that does not close two minutes before it kills it.
+		"poweroff": 3 * time.Minute,
 	}
 )
 
