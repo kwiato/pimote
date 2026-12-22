@@ -236,3 +236,27 @@ func TestAPI(t *testing.T) {
 	}
 	_ = io.Discard
 }
+
+func TestStateFrom(t *testing.T) {
+	yes, no := true, false
+	cases := []struct {
+		ping *bool
+		usb  string
+		want string
+	}{
+		{&yes, "configured", "on"},
+		{&no, "configured", "sleep"}, // measured: dwc2 stays configured in S3
+		{&no, "suspended", "sleep"},
+		{&no, "not attached", "off"},
+		{&no, "", "off"},
+		{nil, "configured", "on"},
+		{nil, "suspended", "sleep"},
+		{nil, "not attached", "off"},
+		{nil, "", "unknown"},
+	}
+	for _, c := range cases {
+		if got := stateFrom(c.ping, c.usb); got != c.want {
+			t.Errorf("ping=%v usb=%q: got %s, want %s", c.ping, c.usb, got, c.want)
+		}
+	}
+}

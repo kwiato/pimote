@@ -15,7 +15,8 @@ type Status struct {
 	Version string `json:"version"`
 }
 
-func ping(host string) bool {
+// pingHost is a variable so tests can stub it.
+var pingHost = func(host string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// iputils ping works unprivileged through ICMP datagram sockets
@@ -23,28 +24,37 @@ func ping(host string) bool {
 	return exec.CommandContext(ctx, "ping", "-n", "-q", "-c", "1", "-W", "1", host).Run() == nil
 }
 
-// readStatus combines the ping and the USB bus state. The USB state alone
-// tells "sleep" apart from "off": a sleeping host suspends the bus, a PC that
-// is off usually cuts it ("not attached"). Boards that keep USB powered in S5
-// report "suspended" when off too, so with a ping answer missing and a
-// suspended bus the answer is "sleep" only as a best guess.
+// readStatus combines the ping and the USB bus state. The ping is the main
+// signal. The USB state only tells "asleep" from "off" once the ping is gone:
+// the Pi's dwc2 controller keeps reporting "configured" (seldom "suspended")
+// while the PC sleeps, and loses the host ("not attached") when it is off.
+// Measured on a Zero 2 W against an MSI board, 2026-12-22.
 func readStatus(c Config) Status {
 	st := Status{USB: udcState(), HID: fileExists(hidPowerDev), HasMAC: c.PCMac != "", Version: version}
 	if c.PCHost != "" {
-		p := ping(c.PCHost)
+		p := pingHost(c.PCHost)
 		st.Ping = &p
 	}
-	switch {
-	case st.Ping != nil && *st.Ping:
-		st.State = "on"
-	case st.USB == "configured":
-		st.State = "on"
-	case st.USB == "suspended":
-		st.State = "sleep"
-	case st.USB == "not attached" || (st.Ping != nil && st.USB == ""):
-		st.State = "off"
-	default:
-		st.State = "unknown"
-	}
+	st.State = stateFrom(st.Ping, st.USB)
 	return st
+}
+
+func stateFrom(ping *bool, usb string) string {
+	linked := usb == "configured" || usb == "suspended"
+	switch {
+	case ping != nil && *ping:
+		return "on"
+	case ping != nil && linked:
+		return "sleep"
+	case ping != nil:
+		return "off"
+	// no PC address configured: the USB state is all there is
+	case usb == "configured":
+		return "on"
+	case usb == "suspended":
+		return "sleep"
+	case usb == "not attached":
+		return "off"
+	}
+	return "unknown"
 }

@@ -1,0 +1,84 @@
+name: android
+
+# Every push to master that touches android/ builds a signed APK and publishes
+# it as its own GitHub release, tagged app-v0.1.N. These releases are never
+# marked "latest": install.sh on the Pi downloads from the latest release, which
+# must stay the Go binary one. In Obtainium, filter release titles by
+# "^pimote app".
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [master]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'android/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - name: Test and lint
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:lintDebug --no-daemon
+
+      - name: Restore the signing keystore
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_B64: ${{ secrets.PIMOTE_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::PIMOTE_KEYSTORE_B64 secret is missing: refusing to publish an APK signed with a throwaway key"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/pimote.jks"
+
+      - name: Assemble release APK
+        if: github.event_name != 'pull_request'
+        env:
+          PIMOTE_KEYSTORE_PASSWORD: ${{ secrets.PIMOTE_KEYSTORE_PASSWORD }}
+          PIMOTE_KEY_ALIAS: pimote
+        run: |
+          export PIMOTE_KEYSTORE="$RUNNER_TEMP/pimote.jks"
+          export ANDROID_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          export ANDROID_VERSION_NAME="0.1.${GITHUB_RUN_NUMBER}"
+          ./gradlew :app:assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "pimote-app-0.1.${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Publish release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-v0.1.${{ github.run_number }}
+          name: pimote app 0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          generate_release_notes: false
+          body: Android app. Install with Obtainium (filter release titles by "^pimote app") or download the APK.
+          files: android/pimote-app-0.1.${{ github.run_number }}.apk
+
+      - name: Prune old app releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 200 --json tagName,createdAt \
+            -q '[.[] | select(.tagName | startswith("app-v"))] | sort_by(.createdAt) | reverse | .[5:] | .[].tagName' \
+          | while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done

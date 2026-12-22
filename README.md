@@ -66,6 +66,16 @@ Open `http://<pi-tailscale-ip>:5000` and log in.
 
 Remove: `sudo ./uninstall.sh` (`--purge` also deletes settings and password).
 
+## Android app
+
+`android/` holds a native app (Kotlin, Jetpack Compose, Android 8+, English and
+Polish): the PC state, Turn on / Sleep / Power off, the schedule, logged-in
+devices, a Tailscale hint when the VPN is off, and an optional fingerprint lock.
+Also a Quick Settings tile and two home-screen widgets (state with buttons, and
+a one-button toggle). Each push to `master` that changes the app publishes a
+signed APK as an `app-v0.1.N` release; in Obtainium add this repo and filter
+release titles by `^pimote app`.
+
 ## PC setup
 
 **BIOS/UEFI:** Wake-on-LAN (often "Power on by PCI-E") on, ErP / EuP off.
@@ -83,7 +93,7 @@ first or does nothing; set it to "shut down" in the desktop's power settings
 
 | PC state | Turn on (WoL) | Status shows |
 |---|---|---|
-| S3 sleep | yes | asleep (USB suspended) |
+| S3 sleep | yes | asleep (no ping, USB still linked) |
 | S5 off | yes | off |
 | S4 hibernate | unreliable on many boards, avoid | off |
 

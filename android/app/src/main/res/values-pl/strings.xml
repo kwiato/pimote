@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_label">PC</string>
+    <string name="widget_large">PC: stan i przyciski</string>
+    <string name="widget_large_desc">Czy komputer jest włączony, z przyciskami Włącz i Uśpij</string>
+    <string name="widget_toggle">PC: przełącznik</string>
+    <string name="widget_toggle_desc">Jeden przycisk: włącza komputer albo go usypia</string>
+    <string name="widget_log_in">Otwórz pimote i zaloguj się</string>
+
+    <string name="pc_state_on">Włączony</string>
+    <string name="pc_state_sleep">Uśpiony</string>
+    <string name="pc_state_off">Wyłączony</string>
+    <string name="pc_state_waking">Włącza się…</string>
+    <string name="pc_state_sleeping">Zasypia…</string>
+    <string name="pc_state_stopping">Wyłącza się…</string>
+    <string name="pc_state_unknown">Nieznany</string>
+
+    <string name="action_wake">Włącz</string>
+    <string name="action_sleep">Uśpij</string>
+    <string name="action_poweroff">Wyłącz</string>
+    <string name="action_sent">%1$s: wysłane</string>
+
+    <string name="err_wrong_password">Złe hasło.</string>
+    <string name="err_too_many_attempts">Za dużo prób. Odczekaj chwilę i spróbuj ponownie.</string>
+    <string name="err_no_password_set">Pi nie ma jeszcze hasła: uruchom tam sudo pimote passwd.</string>
+    <string name="err_no_mac">Pi nie zna adresu MAC komputera: uruchom ponownie install.sh.</string>
+    <string name="err_no_hid">Klawisze uśpienia i zasilania niedostępne: gadżet USB nie działa na Pi.</string>
+    <string name="err_pc_not_listening">Komputer nie przyjął klawisza: jest wyłączony, uśpiony albo odłączony.</string>
+    <string name="err_unauthorized">Ten telefon został wylogowany. Zaloguj się ponownie.</string>
+    <string name="err_too_many_devices">Za dużo zalogowanych urządzeń. Wyloguj któreś na Pi.</string>
+    <string name="err_no_server">Najpierw podaj adres Pi.</string>
+    <string name="err_unreachable">Brak połączenia z Pi. Czy Tailscale jest włączony?</string>
+    <string name="err_other">Coś poszło nie tak.</string>
+
+    <string name="login_title">Połącz z Pi</string>
+    <string name="login_server">Adres Pi</string>
+    <string name="login_server_hint">IP albo nazwa z Tailscale, np. 100.64.1.2 albo pimote</string>
+    <string name="login_password">Hasło</string>
+    <string name="login_button">Połącz</string>
+    <string name="login_checking">Sprawdzam… (Pi potrzebuje sekundy lub dwóch)</string>
+
+    <string name="vpn_off">VPN jest wyłączony: Pi jest dostępne tylko przez Tailscale.</string>
+    <string name="vpn_open">Otwórz Tailscale</string>
+    <string name="vpn_on">VPN jest włączony</string>
+    <string name="vpn_no_app">Tailscale nie jest zainstalowany.</string>
+
+    <string name="tab_home">PC</string>
+    <string name="tab_schedule">Harmonogram</string>
+    <string name="tab_settings">Ustawienia</string>
+
+    <string name="detail_ping_yes">odpowiada na ping</string>
+    <string name="detail_ping_no">brak pingu</string>
+    <string name="detail_usb">USB: %1$s</string>
+    <string name="detail_no_usb">USB: brak gadżetu</string>
+    <string name="refresh">Odśwież</string>
+    <string name="confirm_poweroff_title">Wyłączyć komputer?</string>
+    <string name="confirm_poweroff_text">Niezapisana praca na komputerze może przepaść.</string>
+    <string name="confirm_sleep_title">Uśpić komputer?</string>
+    <string name="cancel">Anuluj</string>
+
+    <string name="schedule_empty">Nic nie zaplanowano. Dodaj godzinę włączenia albo uśpienia, np. włącz o 02:00 i uśpij o 06:00 na nocne obliczenia.</string>
+    <string name="schedule_tz">Godziny według czasu na Pi (%1$s).</string>
+    <string name="schedule_add">Dodaj</string>
+    <string name="schedule_edit">Edytuj wpis</string>
+    <string name="schedule_new">Nowy wpis</string>
+    <string name="schedule_days">Dni</string>
+    <string name="schedule_every_day">codziennie</string>
+    <string name="schedule_label">Opis (opcjonalnie)</string>
+    <string name="schedule_delete">Usuń</string>
+    <string name="save">Zapisz</string>
+
+    <string name="settings_server">Adres Pi</string>
+    <string name="settings_test">Sprawdź połączenie</string>
+    <string name="settings_test_ok">Połączono: pimote %1$s</string>
+    <string name="settings_tailscale">Tailscale</string>
+    <string name="settings_devices">Zalogowane urządzenia</string>
+    <string name="settings_this_device">ten telefon</string>
+    <string name="settings_since">od %1$s</string>
+    <string name="settings_log_out_device">Wyloguj</string>
+    <string name="settings_logout">Wyloguj ten telefon</string>
+    <string name="settings_about">pimote %1$s na Pi</string>
+    <string name="lock_title">Odblokuj pimote</string>
+    <string name="lock_subtitle">Odcisk palca albo blokada ekranu</string>
+    <string name="lock_button">Odblokuj</string>
+    <string name="settings_lock">Blokada odciskiem palca</string>
+    <string name="settings_lock_text">Pytaj o odcisk palca albo blokadę ekranu przy otwieraniu aplikacji. Kafelek i widżety działają tylko na odblokowanym telefonie.</string>
+    <string name="settings_lock_unavailable">Na tym telefonie nie ma ustawionego odcisku palca ani blokady ekranu.</string>
+</resources>
