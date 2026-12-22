@@ -132,6 +132,14 @@ func (s *Scheduler) tick(t time.Time) {
 	}
 	s.mu.Unlock()
 	for _, e := range todo {
-		go s.run(e.Action, "schedule:"+e.ID)
+		go func() {
+			if errors.Is(s.run(e.Action, "schedule:"+e.ID), errBusy) {
+				// Another command is in progress: try again on the next tick,
+				// as long as it is still the same minute.
+				s.mu.Lock()
+				delete(s.fired, e.ID)
+				s.mu.Unlock()
+			}
+		}()
 	}
 }

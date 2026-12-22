@@ -162,6 +162,34 @@ func TestPressPowerFIFO(t *testing.T) {
 	}
 }
 
+// A key the host never reads must be an error: the driver queues the press, so
+// only the release that does not fit in tells.
+func TestPressPowerNotRead(t *testing.T) {
+	hidPowerDev = filepath.Join(t.TempDir(), "hidg1")
+	if err := syscall.Mkfifo(hidPowerDev, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := os.OpenFile(hidPowerDev, os.O_RDWR|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	// Leave room for exactly one report, like the driver does.
+	size, _, errno := syscall.Syscall(syscall.SYS_FCNTL, r.Fd(), 1032 /* F_GETPIPE_SZ */, 0)
+	if errno != 0 {
+		t.Skip("F_GETPIPE_SZ:", errno)
+	}
+	if n, err := r.Write(make([]byte, size-1)); n != int(size)-1 {
+		t.Fatal(n, err)
+	}
+	if err := pressPower(bitSleep); err != errPCOff { // errNotRead: the press itself failed
+		t.Fatalf("unread key: %v", err)
+	}
+	if n, _ := r.Read(make([]byte, 1<<20)); n != int(size) {
+		t.Fatalf("the press was not queued: %d of %d", n, size)
+	}
+}
+
 func testServer(t *testing.T, allow ...string) (*Server, http.Handler) {
 	t.Setenv("PIMOTE_DIR", t.TempDir())
 	a, _ := loadAuth()
@@ -171,7 +199,10 @@ func testServer(t *testing.T, allow ...string) (*Server, http.Handler) {
 		_, n, _ := net.ParseCIDR(c)
 		s.allow = append(s.allow, n)
 	}
-	s.sched = newScheduler(s.doAction)
+	s.sched = newScheduler(func(action, origin string) error {
+		_, err := s.startJob(action, origin, 0)
+		return err
+	})
 	return s, s.routes()
 }
 

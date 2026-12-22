@@ -21,6 +21,16 @@ class ApiTest {
         assertEquals(true, s.hasMac)
     }
 
+    @Test fun parsesJob() {
+        val s = json.decodeFromString<PcStatus>("""{"state":"on","job":{"id":"x","action":"sleep","origin":"phone","phase":"waiting","left_ms":8200},"failure":null}""")
+        assertEquals(PcJob("sleep", "waiting", 8200), s.job)
+        assertEquals(null, s.failure)
+        // a Pi from before jobs
+        assertEquals(null, json.decodeFromString<PcStatus>("""{"state":"on"}""").job)
+        val f = json.decodeFromString<PcStatus>("""{"state":"off","job":null,"failure":{"action":"wake","error":"pc_did_not_react"}}""")
+        assertEquals("pc_did_not_react", f.failure?.error)
+    }
+
     @Test fun weekOrder() {
         assertEquals(listOf(1, 2, 3, 4, 5, 6, 0), localeWeek(Locale.forLanguageTag("pl-PL")))
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 6), localeWeek(Locale.US))

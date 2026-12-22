@@ -126,7 +126,11 @@ func writeState(name string, v any) error {
 }
 
 func readState(name string, v any) error {
-	b, err := os.ReadFile(filepath.Join(stateDir(), name))
+	return readJSONFile(filepath.Join(stateDir(), name), v)
+}
+
+func readJSONFile(path string, v any) error {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}

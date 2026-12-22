@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,7 @@ var (
 	errNoMAC    = errors.New("no_mac")
 	errNoHID    = errors.New("no_hid")
 	errPCOff    = errors.New("pc_not_listening")
+	errNotRead  = fmt.Errorf("%w", errPCOff) // same text, but the host is there and not reading
 	hidMu       sync.Mutex
 	hidPowerDev = envOr("PIMOTE_HID_POWER", "/dev/hidg1")
 	udcGlob     = envOr("PIMOTE_UDC_GLOB", "/sys/class/udc/*/state")
@@ -70,9 +72,13 @@ func pressPower(bit byte) error {
 		return err
 	}
 	time.Sleep(keyHold)
-	// A release lost because the PC already started sleeping is harmless:
-	// the host resets the report state on resume.
-	_ = writeReport(f, []byte{0})
+	// The driver takes one report without the host reading it, so a write that
+	// succeeded proves nothing. The release fits in only after the PC read the
+	// press: a timeout here means the PC never got the key. Other errors mean
+	// it went away after reading it, which is harmless.
+	if err := writeReport(f, []byte{0}); errors.Is(err, errNotRead) {
+		return errPCOff
+	}
 	return nil
 }
 
@@ -90,8 +96,9 @@ func mapHIDErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, syscall.EAGAIN),
-		errors.Is(err, syscall.ESHUTDOWN), errors.Is(err, syscall.EPIPE),
+	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, syscall.EAGAIN):
+		return errNotRead
+	case errors.Is(err, syscall.ESHUTDOWN), errors.Is(err, syscall.EPIPE),
 		errors.Is(err, syscall.ENXIO):
 		return errPCOff
 	}

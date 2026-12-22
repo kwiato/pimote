@@ -26,3 +26,4 @@ button:disabled { opacity: .5; }
 .msg { min-height: 1.4em; margin: .5rem 0; }
 .msg.err { color: var(--bad); }
 .hint { opacity: .7; font-size: .85rem; margin: 0 0 .5rem; }
+.job:not([hidden]) { display: flex; gap: .75rem; align-items: center; justify-content: space-between; margin-top: 1rem; }

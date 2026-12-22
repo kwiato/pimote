@@ -5,4 +5,6 @@
     <color name="widget_button">#33FFFFFF</color>
     <color name="widget_text">#FFFFFFFF</color>
     <color name="widget_text_dim">#B3FFFFFF</color>
+    <color name="widget_text_off">#66FFFFFF</color>
+    <color name="widget_pressed">#80FFFFFF</color>
 </resources>

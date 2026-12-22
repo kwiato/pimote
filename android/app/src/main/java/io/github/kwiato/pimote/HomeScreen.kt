@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PowerOff
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
@@ -22,6 +23,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,7 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,30 +57,32 @@ import kotlinx.coroutines.launch
 fun HomeScreen(store: Store, modifier: Modifier, onLoggedOut: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf(store.lastStatus) }
+    // The command in progress and its outcome live in Store, shared with the tile and the widgets.
+    val change by Pc.changes.collectAsState()
+    val status = remember(change) { store.lastStatus }
+    val busy = remember(change) { store.busy }
+    val commandError = remember(change) { store.lastError }
     var error by remember { mutableStateOf<String?>(null) }
     var info by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
-        Pc.status(ctx).onSuccess { status = it; error = null }.onFailure {
+        Pc.status(ctx).onSuccess { error = null }.onFailure {
             if ((it as? ApiException)?.code == "unauthorized") onLoggedOut() else error = errorText(ctx, it)
         }
     }
 
     fun act(action: String) {
-        busy = true
         info = null
+        error = null
+        Pc.start(ctx, action)
+    }
+
+    fun cancel(waiting: Boolean) {
         scope.launch {
-            Pc.act(ctx, action).onSuccess {
-                status = store.lastStatus
-                info = ctx.getString(R.string.action_sent, actionText(ctx, action))
-                error = null
+            Pc.cancel(ctx).onSuccess { sent ->
+                info = if (waiting) ctx.getString(if (sent) R.string.job_too_late else R.string.job_cancelled) else null
             }.onFailure { error = errorText(ctx, it) }
-            busy = false
-            delay(if (action == "wake") 10000 else 4000)
-            refresh()
         }
     }
 
@@ -86,7 +92,7 @@ fun HomeScreen(store: Store, modifier: Modifier, onLoggedOut: () -> Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 refresh()
-                delay(5000)
+                delay(if (store.busy != null) 2000 else 5000)
             }
         }
     }
@@ -96,27 +102,28 @@ fun HomeScreen(store: Store, modifier: Modifier, onLoggedOut: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         VpnBanner()
-        StatusCard(status, onRefresh = { scope.launch { refresh() } })
+        StatusCard(status, Pc.shownState(store), busy, onRefresh = { scope.launch { refresh() } })
+        busy?.let { BusyCard(it, onCancel = { cancel(it.waiting) }) }
         Button(
-            { act("wake") }, Modifier.fillMaxWidth().height(64.dp), enabled = !busy,
+            { act("wake") }, Modifier.fillMaxWidth().height(64.dp), enabled = busy == null,
         ) {
             Icon(Icons.Filled.PowerSettingsNew, null)
             Text("  " + stringResource(R.string.action_wake), style = MaterialTheme.typography.titleMedium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalButton({ confirm = "sleep" }, Modifier.weight(1f).height(56.dp), enabled = !busy) {
+            FilledTonalButton({ confirm = "sleep" }, Modifier.weight(1f).height(56.dp), enabled = busy == null) {
                 Icon(Icons.Filled.Bedtime, null)
                 Text("  " + stringResource(R.string.action_sleep))
             }
             OutlinedButton(
-                { confirm = "poweroff" }, Modifier.weight(1f).height(56.dp), enabled = !busy,
+                { confirm = "poweroff" }, Modifier.weight(1f).height(56.dp), enabled = busy == null,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             ) {
                 Icon(Icons.Filled.PowerOff, null)
                 Text("  " + stringResource(R.string.action_poweroff))
             }
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        (commandError?.let { errorText(ctx, it) } ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         info?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 
@@ -131,13 +138,61 @@ fun HomeScreen(store: Store, modifier: Modifier, onLoggedOut: () -> Unit) {
     }
 }
 
+/** The command in progress, with a way out of it. */
 @Composable
-fun StatusCard(status: PcStatus?, onRefresh: () -> Unit) {
+fun BusyCard(busy: Busy, onCancel: () -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(busy) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(200)
+        }
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val left = ((busy.until - now + 999) / 1000).toInt().coerceAtLeast(0)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when {
+                        !busy.waiting || busy.local -> actionText(LocalContext.current, busy.action)
+                        busy.action == "sleep" -> stringResource(R.string.job_sleep_in, left)
+                        else -> stringResource(R.string.job_poweroff_in, left)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    stringResource(
+                        when {
+                            busy.local -> R.string.job_sending
+                            busy.waiting -> R.string.job_can_cancel
+                            busy.action == "wake" -> R.string.job_until_ping
+                            else -> R.string.job_until_no_ping
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // Until the Pi confirms the command there is nothing to cancel there.
+            IconButton(onCancel, enabled = !busy.local) {
+                Icon(Icons.Filled.Close, stringResource(if (busy.waiting) R.string.cancel else R.string.job_stop_waiting))
+            }
+        }
+    }
+}
+
+@Composable
+fun StatusCard(status: PcStatus?, state: String, busy: Busy?, onRefresh: () -> Unit) {
     val ctx = LocalContext.current
-    val state = status?.state ?: "unknown"
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(16.dp).background(Color(Widgets.dotColor(state)), CircleShape))
+            if (busy == null) {
+                Box(Modifier.size(16.dp).background(Color(Widgets.dotColor(state)), CircleShape))
+            } else {
+                CircularProgressIndicator(Modifier.size(16.dp), color = Color(Widgets.dotColor(state)), strokeWidth = 2.dp)
+            }
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                 Text(stateText(ctx, state), style = MaterialTheme.typography.headlineSmall)
                 if (status != null) {

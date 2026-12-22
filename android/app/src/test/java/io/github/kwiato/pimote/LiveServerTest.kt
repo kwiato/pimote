@@ -23,6 +23,22 @@ class LiveServerTest {
         assertEquals(saved, api.schedule().entries)
         val bad2 = runCatching { api.saveSchedule(listOf(ScheduleEntry(time = "25:00"))) }.exceptionOrNull() as ApiException
         assertTrue(bad2.code.startsWith("entry 1"))
+        // One command at a time, against a fake PC that answers ping.
+        if (System.getenv("PIMOTE_TEST_PC") != null) {
+            val job = api.action("sleep", 30)
+            assertEquals("waiting", job?.phase)
+            assertTrue(job!!.leftMs in 25_000..30_000)
+            val busy = runCatching { api.action("wake") }.exceptionOrNull() as ApiException
+            assertEquals("busy", busy.code)
+            assertEquals("sleep", busy.job?.action)
+            assertEquals("sleep", api.status().job?.action)
+            assertEquals(false, api.cancel())
+            assertEquals(null, api.status().job)
+            assertEquals("sent", api.action("sleep")?.phase)
+            assertEquals(true, api.cancel())
+        }
+        assertEquals(false, api.update().supported)
+        assertEquals("no_updater", (runCatching { api.startUpdate() }.exceptionOrNull() as ApiException).code)
         val d = api.devices()
         assertTrue(d.devices.any { it.id == d.current && it.name == "junit" })
         api.logout()

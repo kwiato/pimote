@@ -6,6 +6,8 @@
     <string name="widget_toggle">PC: przełącznik</string>
     <string name="widget_toggle_desc">Jeden przycisk: włącza komputer albo go usypia</string>
     <string name="widget_log_in">Otwórz pimote i zaloguj się</string>
+    <string name="widget_log_in_short">Zaloguj się</string>
+    <string name="widget_tap_to_cancel">Dotknij tutaj, żeby anulować</string>
 
     <string name="pc_state_on">Włączony</string>
     <string name="pc_state_sleep">Uśpiony</string>
@@ -13,12 +15,13 @@
     <string name="pc_state_waking">Włącza się…</string>
     <string name="pc_state_sleeping">Zasypia…</string>
     <string name="pc_state_stopping">Wyłącza się…</string>
+    <string name="pc_state_sleep_soon">Zaraz uśpię…</string>
+    <string name="pc_state_stop_soon">Zaraz wyłączę…</string>
     <string name="pc_state_unknown">Nieznany</string>
 
     <string name="action_wake">Włącz</string>
     <string name="action_sleep">Uśpij</string>
     <string name="action_poweroff">Wyłącz</string>
-    <string name="action_sent">%1$s: wysłane</string>
 
     <string name="err_wrong_password">Złe hasło.</string>
     <string name="err_too_many_attempts">Za dużo prób. Odczekaj chwilę i spróbuj ponownie.</string>
@@ -30,7 +33,12 @@
     <string name="err_too_many_devices">Za dużo zalogowanych urządzeń. Wyloguj któreś na Pi.</string>
     <string name="err_no_server">Najpierw podaj adres Pi.</string>
     <string name="err_unreachable">Brak połączenia z Pi. Czy Tailscale jest włączony?</string>
+    <string name="err_busy">Inne polecenie jest w toku.</string>
+    <string name="err_pc_did_not_react">Komputer nie zareagował. Spróbuj jeszcze raz.</string>
     <string name="err_other">Coś poszło nie tak.</string>
+    <string name="err_short_unreachable">Brak połączenia</string>
+    <string name="err_short_no_reaction">Brak reakcji</string>
+    <string name="err_short">Nie udało się</string>
 
     <string name="login_title">Połącz z Pi</string>
     <string name="login_server">Adres Pi</string>
@@ -57,6 +65,15 @@
     <string name="confirm_poweroff_text">Niezapisana praca na komputerze może przepaść.</string>
     <string name="confirm_sleep_title">Uśpić komputer?</string>
     <string name="cancel">Anuluj</string>
+    <string name="job_sleep_in">Uśpienie za %1$d s</string>
+    <string name="job_poweroff_in">Wyłączenie za %1$d s</string>
+    <string name="job_stop_waiting">Nie czekaj dalej</string>
+    <string name="job_sending">Wysyłam…</string>
+    <string name="job_can_cancel">Jeszcze nic nie wysłano, X anuluje.</string>
+    <string name="job_until_ping">Czekam, aż komputer odpowie na ping. X kończy czekanie, potem możesz spróbować jeszcze raz.</string>
+    <string name="job_until_no_ping">Czekam, aż komputer przestanie odpowiadać na ping. X kończy czekanie, potem możesz spróbować jeszcze raz.</string>
+    <string name="job_cancelled">Anulowano, nic nie zostało wysłane.</string>
+    <string name="job_too_late">Za późno: polecenie już poszło.</string>
 
     <string name="schedule_empty">Nic nie zaplanowano. Dodaj godzinę włączenia albo uśpienia, np. włącz o 02:00 i uśpij o 06:00 na nocne obliczenia.</string>
     <string name="schedule_tz">Godziny według czasu na Pi (%1$s).</string>
@@ -78,7 +95,18 @@
     <string name="settings_since">od %1$s</string>
     <string name="settings_log_out_device">Wyloguj</string>
     <string name="settings_logout">Wyloguj ten telefon</string>
-    <string name="settings_about">pimote %1$s na Pi</string>
+    <string name="settings_about">Wersja %1$s</string>
+    <string name="update_title">pimote na Pi</string>
+    <string name="update_to">Zaktualizuj do %1$s</string>
+    <string name="update_running">Aktualizuję… Pi przez chwilę nie będzie odpowiadać.</string>
+    <string name="update_latest">To najnowsza wersja.</string>
+    <string name="update_unknown">Pi nie udało się sprawdzić, czy jest nowa wersja.</string>
+    <string name="update_check">Sprawdź aktualizacje</string>
+    <string name="update_too_old">Ta wersja na Pi jeszcze nie umie się sama aktualizować. Uruchom ostatni raz get.sh po SSH.</string>
+    <string name="err_update_no_network">Pi nie pobrało aktualizacji. Czy ma internet?</string>
+    <string name="err_update_rolled_back">Nowa wersja nie wstała, więc Pi wróciło do poprzedniej.</string>
+    <string name="err_update_timeout">Brak odpowiedzi o aktualizacji. Sprawdź połączenie i otwórz ten ekran ponownie.</string>
+    <string name="err_update_failed">Aktualizacja się nie udała. Szczegóły na Pi: journalctl -u pimote-update</string>
     <string name="lock_title">Odblokuj pimote</string>
     <string name="lock_subtitle">Odcisk palca albo blokada ekranu</string>
     <string name="lock_button">Odblokuj</string>

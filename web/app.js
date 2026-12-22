@@ -12,8 +12,18 @@ const ERRORS = {
   no_mac: "No PC MAC address configured.",
   no_hid: "Power keys not available: USB gadget not running.",
   pc_not_listening: "The PC did not take the key (off, asleep or unplugged).",
+  busy: "Another command is in progress.",
+  cancelled: "cancelled",
+  pc_did_not_react: "The PC did not react. Try again.",
+};
+const DOING = {
+  wake: "Turning on… waiting for the PC to answer ping",
+  sleep: "Going to sleep… waiting for the ping to stop",
+  poweroff: "Shutting down… waiting for the ping to stop",
 };
 let schedule = [];
+let job = null; // the command in progress, as the Pi reports it
+let pollTimer;
 
 async function api(method, path, body) {
   const headers = { "Content-Type": "application/json" };
@@ -22,7 +32,10 @@ async function api(method, path, body) {
   const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 && path !== "/api/login") { localStorage.removeItem(KEY); show(false); }
-  if (!r.ok) throw new Error(ERRORS[data.error] || data.error || r.statusText);
+  if (!r.ok) {
+    if (data.job) showJob(data.job);
+    throw new Error(ERRORS[data.error] || data.error || r.statusText);
+  }
   return data;
 }
 
@@ -46,6 +59,28 @@ function show(loggedIn) {
   if (loggedIn) refreshAll();
 }
 
+// The Pi runs one command at a time: until it is done, only cancelling is possible.
+function showJob(j) {
+  const ended = job && !j;
+  job = j;
+  for (const b of document.querySelectorAll("[data-action]")) b.disabled = !!j;
+  $("#job").hidden = !j;
+  if (j) {
+    const waiting = j.phase === "waiting";
+    $("#job-text").textContent = waiting ? `${ACTIONS[j.action]} in ${Math.ceil(j.left_ms / 1000)} s` : DOING[j.action];
+    $("#cancel").title = waiting ? "Cancel" : "Stop waiting";
+  }
+  if (ended) { $("#action-msg").textContent = ""; refreshLog().catch(() => {}); }
+}
+
+function poll() {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(async () => {
+    if (!$("#app").hidden && !document.hidden) await refreshStatus();
+    poll();
+  }, job ? 1500 : 10000);
+}
+
 async function refreshStatus() {
   try {
     const s = await api("GET", "/api/status");
@@ -55,6 +90,8 @@ async function refreshStatus() {
     if (s.ping !== null) bits.push(s.ping ? "answers ping" : "no ping");
     bits.push("USB: " + (s.usb || "no gadget"));
     $("#state-detail").textContent = bits.join(" · ");
+    showJob(s.job);
+    if (s.failure) { $("#action-msg").textContent = `${ACTIONS[s.failure.action]}: ${ERRORS[s.failure.error] || s.failure.error}`; $("#action-msg").className = "msg err"; }
   } catch (e) { $("#state-detail").textContent = e.message; }
 }
 
@@ -83,7 +120,7 @@ async function refreshDevices() {
 async function refreshLog() {
   const d = await api("GET", "/api/log");
   $("#log").replaceChildren(...d.log.slice(-10).reverse().map((e) => li(
-    `${new Date(e.time).toLocaleString()}  ${ACTIONS[e.action]} by ${e.origin}: ${e.ok ? "ok" : (ERRORS[e.detail] || e.detail)}`)));
+    `${new Date(e.time).toLocaleString()}  ${ACTIONS[e.action] || e.action} by ${e.origin}: ${e.ok ? "ok" : (ERRORS[e.detail] || e.detail)}`)));
 }
 
 function refreshAll() {
@@ -112,14 +149,27 @@ for (const b of document.querySelectorAll("[data-action]")) {
     const a = b.dataset.action;
     if (a !== "wake" && !confirm(`${ACTIONS[a]} the PC?`)) return;
     const msg = $("#action-msg");
-    b.disabled = true; msg.className = "msg"; msg.textContent = "…";
-    try { await api("POST", "/api/action/" + a); msg.textContent = ACTIONS[a] + ": sent."; }
-    catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
-    b.disabled = false;
+    // Disabled at once: the answer may take a second.
+    for (const x of document.querySelectorAll("[data-action]")) x.disabled = true;
+    msg.className = "msg"; msg.textContent = "Sending…";
+    try { const d = await api("POST", "/api/action/" + a); msg.textContent = ""; showJob(d.job); }
+    catch (e) { showJob(job); msg.textContent = e.message; msg.className = "msg err"; }
     refreshLog().catch(() => {});
-    setTimeout(refreshStatus, a === "wake" ? 15000 : 5000);
+    poll();
   });
 }
+
+$("#cancel").addEventListener("click", async () => {
+  const msg = $("#action-msg");
+  const waiting = job?.phase === "waiting";
+  try {
+    const d = await api("POST", "/api/cancel");
+    showJob(null);
+    msg.className = "msg";
+    msg.textContent = d.job && !d.sent ? "Cancelled, nothing was sent." : waiting && d.sent ? "Too late: it was already sent." : "";
+  } catch (e) { msg.textContent = e.message; msg.className = "msg err"; }
+  refreshStatus();
+});
 
 $("#add-entry").addEventListener("submit", (ev) => {
   ev.preventDefault();
@@ -127,5 +177,5 @@ $("#add-entry").addEventListener("submit", (ev) => {
   saveSchedule([...schedule, { id: "", action: $("#e-action").value, time: $("#e-time").value, days, enabled: true, label: "" }]);
 });
 
-setInterval(() => { if (!$("#app").hidden && !document.hidden) refreshStatus(); }, 10000);
+poll();
 show(!!localStorage.getItem(KEY));

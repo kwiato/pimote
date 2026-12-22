@@ -92,6 +92,8 @@ fun App() {
     val onLoggedOut = {
         store.token = null
         store.lastStatus = null
+        store.busy = null
+        store.lastError = null
         Pc.publish(ctx)
         loggedIn = false
     }

@@ -6,19 +6,25 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Quick Settings tile: shows whether the PC is on; a tap wakes it or puts it to sleep. */
 class PcTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    private var watch: Job? = null
+
     override fun onStartListening() {
-        draw()
-        if (!Store(this).loggedIn) return
-        scope.launch { Pc.status(this@PcTileService); draw() }
+        watch?.cancel()
+        watch = scope.launch { Pc.changes.collect { draw() } }
+        if (Store(this).loggedIn) scope.launch { Pc.status(this@PcTileService) }
+    }
+
+    override fun onStopListening() {
+        watch?.cancel()
     }
 
     override fun onClick() {
@@ -32,17 +38,8 @@ class PcTileService : TileService() {
             unlockAndRun { onClick() }
             return
         }
-        val action = if (store.lastStatus?.state in ON_STATES) "sleep" else "wake"
-        scope.launch {
-            val r = Pc.act(this@PcTileService, action)
-            draw(r.exceptionOrNull())
-            // Follow the PC until it settles: sleep takes seconds, waking up to a minute.
-            repeat(if (action == "wake") 8 else 4) {
-                delay(5000)
-                Pc.status(this@PcTileService)
-                draw()
-            }
-        }
+        val action = Pc.toggleAction(store)
+        Pc.start(this, action, if (action == "sleep") Pc.UNDO_S else 0)
     }
 
     override fun onDestroy() {
@@ -63,25 +60,21 @@ class PcTileService : TileService() {
         }
     }
 
-    private fun draw(error: Throwable? = null) {
+    private fun draw() {
         val tile = qsTile ?: return
         val store = Store(this)
-        val state = store.lastStatus?.state ?: "unknown"
+        val state = Pc.shownState(store)
+        val on = state == "on" || state == "waking"
         tile.label = getString(R.string.tile_label)
-        tile.icon = Icon.createWithResource(this, if (state in ON_STATES) R.drawable.ic_power else R.drawable.ic_bedtime)
+        tile.icon = Icon.createWithResource(this, if (on) R.drawable.ic_power else R.drawable.ic_bedtime)
         tile.state = when {
             !store.loggedIn -> Tile.STATE_UNAVAILABLE
-            state in ON_STATES -> Tile.STATE_ACTIVE
+            on -> Tile.STATE_ACTIVE
             else -> Tile.STATE_INACTIVE
         }
         if (Build.VERSION.SDK_INT >= 29) {
-            tile.subtitle = if (error != null) errorText(this, error) else stateText(this, state)
+            tile.subtitle = shortText(this, store)
         }
         tile.updateTile()
-    }
-
-    companion object {
-        /** States where a tap means "sleep". "waking" counts: a second tap undoes it. */
-        val ON_STATES = setOf("on", "waking")
     }
 }

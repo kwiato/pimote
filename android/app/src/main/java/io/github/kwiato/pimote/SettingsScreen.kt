@@ -82,6 +82,9 @@ fun SettingsScreen(store: Store, modifier: Modifier, onLoggedOut: () -> Unit) {
         serverMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
         HorizontalDivider()
+        UpdateSection(store)
+
+        HorizontalDivider()
         Text(stringResource(R.string.settings_tailscale), style = MaterialTheme.typography.titleMedium)
         if (Pc.vpnUp(ctx)) Text(stringResource(R.string.vpn_on)) else VpnBanner()
         TextButton({ if (!Pc.openTailscale(ctx)) error = ctx.getString(R.string.vpn_no_app) }) {
@@ -129,8 +132,5 @@ fun SettingsScreen(store: Store, modifier: Modifier, onLoggedOut: () -> Unit) {
                 onLoggedOut()
             }
         }) { Text(stringResource(R.string.settings_logout), color = MaterialTheme.colorScheme.error) }
-        store.lastStatus?.version?.takeIf { it.isNotEmpty() }?.let {
-            Text(stringResource(R.string.settings_about, it), style = MaterialTheme.typography.bodySmall)
-        }
     }
 }

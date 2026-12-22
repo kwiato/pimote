@@ -1,0 +1,9 @@
+[Unit]
+Description=pimote: watch for an update request from the app
+
+[Path]
+PathExists=/var/lib/pimote/update.request
+Unit=pimote-update.service
+
+[Install]
+WantedBy=multi-user.target

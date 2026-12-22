@@ -6,6 +6,9 @@
 #     sudo ./install.sh            from a clone or an unpacked release
 #     curl -fsSL https://raw.githubusercontent.com/kwiato/pimote/master/get.sh | bash
 #
+# sudo ./install.sh --update asks nothing: new binary and system files, the same
+# settings and password. pimote-update.sh runs it for an update from the app.
+#
 # Safe to re-run: it keeps the current settings as defaults, keeps the
 # password unless you ask to change it, and only updates what differs.
 # The binary comes from ./dist/pimote-linux-<arch> when present (local build),
@@ -18,6 +21,8 @@ info() { printf '\033[36m•\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '\033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
+same() { [[ -f $1 && -f $2 && "$(sha256sum < "$1")" == "$(sha256sum < "$2")" ]]; }
+
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="kwiato/pimote"
 STATE=/var/lib/pimote
@@ -27,6 +32,12 @@ SVC_USER=pimote
 [[ "$(uname -s)" == Linux ]] || die "Linux only (the USB gadget is a kernel feature)."
 [[ $EUID -eq 0 ]] || die "Run as root: sudo ./install.sh"
 command -v systemctl >/dev/null || die "systemd required."
+UPDATE=0
+case "${1:-}" in
+    "") ;;
+    --update) UPDATE=1; [[ -f $STATE/config.json ]] || die "Not installed yet: run without --update first." ;;
+    *) die "Unknown option: $1" ;;
+esac
 
 case "$(uname -m)" in
     aarch64) ARCH=arm64 ;;
@@ -47,6 +58,7 @@ ask() { # ask VAR "prompt" default
 
 echo
 info "pimote installer ($ARCH)"
+if (( ! UPDATE )); then
 while :; do
     ask PC_MAC "PC network card MAC (Wake-on-LAN), e.g. AA:BB:CC:DD:EE:FF" "$OLD_MAC"
     PC_MAC="$(tr 'a-f-' 'A-F:' <<<"$PC_MAC")"
@@ -59,6 +71,7 @@ OLD_PORT="${OLD_LISTEN##*:}"
 ask PORT "Panel port" "${OLD_PORT:-5000}"
 [[ $PORT =~ ^[0-9]+$ ]] && (( PORT > 0 && PORT < 65536 )) || die "Bad port: $PORT"
 ask LAN "Allow the local network too, not only Tailscale? (y/n)" "$OLD_LAN"
+fi
 
 # --- 2. binary ---------------------------------------------------------------
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -67,7 +80,8 @@ if [[ -x $REPO_DIR/dist/pimote-linux-$ARCH ]]; then
     ok "Using local build dist/pimote-linux-$ARCH"
 else
     URL="https://github.com/$REPO/releases/latest/download"
-    info "Downloading pimote-linux-$ARCH from the latest release…"
+    [[ -z ${PIMOTE_TAG:-} ]] || URL="https://github.com/$REPO/releases/download/$PIMOTE_TAG"
+    info "Downloading pimote-linux-$ARCH from the ${PIMOTE_TAG:-latest} release…"
     curl -fsSL "$URL/pimote-linux-$ARCH" -o "$TMP/pimote-linux-$ARCH" || die "Download failed (no release yet? build locally: make dist)."
     curl -fsSL "$URL/SHA256SUMS" -o "$TMP/SHA256SUMS" || die "Could not fetch SHA256SUMS."
     (cd "$TMP" && grep " pimote-linux-$ARCH\$" SHA256SUMS | sha256sum -c --quiet -) || die "Checksum mismatch: refusing to install."
@@ -83,6 +97,7 @@ if ! id "$SVC_USER" >/dev/null 2>&1; then
     ok "Created system user $SVC_USER"
 fi
 install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$STATE"
+if (( ! UPDATE )); then
 LANFLAG=(); [[ ${LAN,,} == y* ]] && LANFLAG=(-lan)
 PIMOTE_DIR=$STATE "$BIN" init -mac "$PC_MAC" -host "$PC_HOST" -listen ":$PORT" "${LANFLAG[@]}" >/dev/null
 ok "Config: $STATE/config.json"
@@ -94,6 +109,7 @@ else
 fi
 if [[ ${CHPW,,} == y* ]]; then
     until PIMOTE_DIR=$STATE "$BIN" passwd </dev/tty; do warn "Try again."; done
+fi
 fi
 
 # --- 4. ICMP for the status ping --------------------------------------------
@@ -124,10 +140,22 @@ else
     NEED_REBOOT=1
 fi
 
+# Restarting the gadget unplugs it from the PC's point of view, which may wake a
+# sleeping PC: on an update only when there is something new in it.
+GADGET_NEW=1
+if (( UPDATE )) && same "$REPO_DIR/system/pimote-gadget.sh" /usr/local/sbin/pimote-gadget.sh \
+    && same "$REPO_DIR/system/pimote-gadget.service" /etc/systemd/system/pimote-gadget.service \
+    && systemctl is-active --quiet pimote-gadget.service; then
+    GADGET_NEW=0
+fi
+
 install -m 0755 "$REPO_DIR/system/pimote-gadget.sh" /usr/local/sbin/pimote-gadget.sh
+install -m 0755 "$REPO_DIR/system/pimote-update.sh" /usr/local/sbin/pimote-update.sh
 install -m 0644 "$REPO_DIR/system/70-pimote-hidg.rules" /etc/udev/rules.d/70-pimote-hidg.rules
 install -m 0644 "$REPO_DIR/system/pimote-gadget.service" /etc/systemd/system/pimote-gadget.service
 install -m 0644 "$REPO_DIR/system/pimote.service" /etc/systemd/system/pimote.service
+install -m 0644 "$REPO_DIR/system/pimote-update.service" /etc/systemd/system/pimote-update.service
+install -m 0644 "$REPO_DIR/system/pimote-update.path" /etc/systemd/system/pimote-update.path
 udevadm control --reload-rules || true
 
 # Older pimote (Python, pc-remote + hid-gadget services) would fight over the
@@ -144,15 +172,18 @@ rm -f /usr/local/bin/hid-gadget.sh
     warn "The Synchrofazotron remote-keyboard plugin is installed: only one gadget can own the USB port. pimote takes it over at boot."
 
 systemctl daemon-reload
-systemctl enable pimote-gadget.service pimote.service >/dev/null 2>&1
+systemctl enable pimote-gadget.service pimote.service pimote-update.path >/dev/null 2>&1
+systemctl restart pimote-update.path || warn "Updates from the app will not work: journalctl -u pimote-update.path"
 if (( NEED_REBOOT )); then
     systemctl restart pimote.service
 else
-    systemctl restart pimote-gadget.service || warn "Gadget did not start: journalctl -u pimote-gadget"
+    (( ! GADGET_NEW )) || systemctl restart pimote-gadget.service || warn "Gadget did not start: journalctl -u pimote-gadget"
     systemctl restart pimote.service
 fi
 sleep 1
 systemctl is-active --quiet pimote.service && ok "pimote is running" || warn "pimote did not start: journalctl -u pimote"
+
+if (( UPDATE )); then exit 0; fi
 
 # --- summary -----------------------------------------------------------------
 IP="$(command -v tailscale >/dev/null && tailscale ip -4 2>/dev/null | head -1 || true)"

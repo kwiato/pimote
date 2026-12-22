@@ -1,0 +1,16 @@
+[Unit]
+Description=pimote: update to the latest release
+Wants=network-online.target
+After=network-online.target
+
+# Runs as root: it replaces the binary and the units. It takes no input, see
+# pimote-update.sh.
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pimote-update.sh
+TimeoutStartSec=10min
+RuntimeDirectory=pimote-update
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+PrivateTmp=yes
+ProtectHome=yes

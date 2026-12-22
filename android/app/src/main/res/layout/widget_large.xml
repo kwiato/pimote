@@ -12,6 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:background="@drawable/widget_ripple"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -22,6 +23,15 @@
             android:layout_marginEnd="8dp"
             android:importantForAccessibility="no"
             android:src="@drawable/dot" />
+
+        <ProgressBar
+            android:id="@+id/w_progress"
+            style="?android:attr/progressBarStyleSmall"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginEnd="8dp"
+            android:indeterminateTint="@color/widget_text"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="0dp"

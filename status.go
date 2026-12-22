@@ -7,12 +7,14 @@ import (
 )
 
 type Status struct {
-	State   string `json:"state"` // on | sleep | off | unknown
-	Ping    *bool  `json:"ping"`  // null = no pc_host configured
-	USB     string `json:"usb"`   // raw UDC state, "" = no gadget
-	HID     bool   `json:"hid"`   // power keys device present
-	HasMAC  bool   `json:"has_mac"`
-	Version string `json:"version"`
+	State   string      `json:"state"` // on | sleep | off | unknown
+	Ping    *bool       `json:"ping"`  // null = no pc_host configured
+	USB     string      `json:"usb"`   // raw UDC state, "" = no gadget
+	HID     bool        `json:"hid"`   // power keys device present
+	HasMAC  bool        `json:"has_mac"`
+	Version string      `json:"version"`
+	Job     *JobInfo    `json:"job"`     // command in progress, null = none
+	Failure *JobFailure `json:"failure"` // the last command failed after it was accepted
 }
 
 // pingHost is a variable so tests can stub it.

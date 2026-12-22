@@ -71,5 +71,11 @@
         <receiver
             android:name=".widget.WidgetActionReceiver"
             android:exported="false" />
+
+        <!-- Follows a command sent from a widget or the tile until it is done. -->
+        <service
+            android:name=".FollowJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

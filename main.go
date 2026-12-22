@@ -88,7 +88,10 @@ func serve() error {
 		_, n, _ := net.ParseCIDR(c)
 		s.allow = append(s.allow, n)
 	}
-	s.sched = newScheduler(s.doAction)
+	s.sched = newScheduler(func(action, origin string) error {
+		_, err := s.startJob(action, origin, 0)
+		return err
+	})
 	go s.sched.Loop()
 	if !a.Configured() {
 		log.Printf("no password set yet: run `sudo pimote passwd`")

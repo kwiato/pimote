@@ -4,11 +4,22 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import kotlinx.serialization.Serializable
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * A command in progress, as the phone knows it. [local]: the Pi has not
+ * confirmed it yet. [until] (epoch ms): when it is sent ("waiting") or given up
+ * on ("sent").
+ */
+@Serializable
+data class Busy(val action: String, val phase: String, val until: Long, val local: Boolean = false) {
+    val waiting: Boolean get() = phase == "waiting"
+}
 
 /**
  * Server address, device token and the last known status. The token is
@@ -38,6 +49,20 @@ class Store(context: Context) {
     var lastStatusAt: Long
         get() = prefs.getLong("last_status_at", 0)
         set(v) = prefs.edit().putLong("last_status_at", v).apply()
+
+    /** The command in progress, null = none. One whose time is up counts as none. */
+    var busy: Busy?
+        get() = prefs.getString("busy", null)
+            ?.let { runCatching { json.decodeFromString<Busy>(it) }.getOrNull() }
+            ?.takeIf { System.currentTimeMillis() < it.until + BUSY_GRACE_MS }
+        set(v) = prefs.edit().apply {
+            if (v == null) remove("busy") else putString("busy", json.encodeToString(Busy.serializer(), v))
+        }.apply()
+
+    /** Error code of the last command, until the next one or the next good status. */
+    var lastError: String?
+        get() = prefs.getString("last_error", null)
+        set(v) = prefs.edit().apply { if (v == null) remove("last_error") else putString("last_error", v) }.apply()
 
     /** Ask for a fingerprint (or the screen lock) when the app opens. */
     var appLock: Boolean
@@ -76,5 +101,6 @@ class Store(context: Context) {
 
     companion object {
         private const val ALIAS = "pimote-token"
+        private const val BUSY_GRACE_MS = 10_000L
     }
 }

@@ -7,6 +7,8 @@
     <string name="widget_toggle">PC: toggle</string>
     <string name="widget_toggle_desc">One button: turns the PC on or puts it to sleep</string>
     <string name="widget_log_in">Open pimote to log in</string>
+    <string name="widget_log_in_short">Log in</string>
+    <string name="widget_tap_to_cancel">Tap here to cancel</string>
 
     <string name="pc_state_on">On</string>
     <string name="pc_state_sleep">Asleep</string>
@@ -14,12 +16,13 @@
     <string name="pc_state_waking">Turning on…</string>
     <string name="pc_state_sleeping">Going to sleep…</string>
     <string name="pc_state_stopping">Shutting down…</string>
+    <string name="pc_state_sleep_soon">Going to sleep soon…</string>
+    <string name="pc_state_stop_soon">Shutting down soon…</string>
     <string name="pc_state_unknown">Unknown</string>
 
     <string name="action_wake">Turn on</string>
     <string name="action_sleep">Sleep</string>
     <string name="action_poweroff">Power off</string>
-    <string name="action_sent">%1$s: sent</string>
 
     <string name="err_wrong_password">Wrong password.</string>
     <string name="err_too_many_attempts">Too many attempts. Wait a minute and try again.</string>
@@ -31,7 +34,12 @@
     <string name="err_too_many_devices">Too many devices logged in. Log one out on the Pi.</string>
     <string name="err_no_server">Set the Pi address first.</string>
     <string name="err_unreachable">Cannot reach the Pi. Is Tailscale on?</string>
+    <string name="err_busy">Another command is in progress.</string>
+    <string name="err_pc_did_not_react">The PC did not react. Try again.</string>
     <string name="err_other">Something went wrong.</string>
+    <string name="err_short_unreachable">No connection</string>
+    <string name="err_short_no_reaction">No reaction</string>
+    <string name="err_short">Failed</string>
 
     <string name="login_title">Connect to your Pi</string>
     <string name="login_server">Pi address</string>
@@ -58,6 +66,15 @@
     <string name="confirm_poweroff_text">Unsaved work on the PC may be lost.</string>
     <string name="confirm_sleep_title">Put the PC to sleep?</string>
     <string name="cancel">Cancel</string>
+    <string name="job_sleep_in">Sleep in %1$d s</string>
+    <string name="job_poweroff_in">Power off in %1$d s</string>
+    <string name="job_stop_waiting">Stop waiting</string>
+    <string name="job_sending">Sending…</string>
+    <string name="job_can_cancel">Nothing sent yet, X cancels it.</string>
+    <string name="job_until_ping">Waiting for the PC to answer ping. X ends the waiting, then you can try again.</string>
+    <string name="job_until_no_ping">Waiting for the PC to stop answering ping. X ends the waiting, then you can try again.</string>
+    <string name="job_cancelled">Cancelled, nothing was sent.</string>
+    <string name="job_too_late">Too late: it was already sent.</string>
 
     <string name="schedule_empty">Nothing scheduled. Add a time to turn the PC on or put it to sleep, for example on at 02:00 and sleep at 06:00 for night jobs.</string>
     <string name="schedule_tz">Times are the Pi\'s local time (%1$s).</string>
@@ -79,7 +96,18 @@
     <string name="settings_since">since %1$s</string>
     <string name="settings_log_out_device">Log out</string>
     <string name="settings_logout">Log out this phone</string>
-    <string name="settings_about">pimote %1$s on the Pi</string>
+    <string name="settings_about">Version %1$s</string>
+    <string name="update_title">pimote on the Pi</string>
+    <string name="update_to">Update to %1$s</string>
+    <string name="update_running">Updating… The Pi will not answer for a moment.</string>
+    <string name="update_latest">This is the latest version.</string>
+    <string name="update_unknown">The Pi could not check for a new version.</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_too_old">This version on the Pi cannot update itself yet. Run get.sh over SSH one last time.</string>
+    <string name="err_update_no_network">The Pi could not download the update. Is it online?</string>
+    <string name="err_update_rolled_back">The new version did not start, so the Pi went back to the previous one.</string>
+    <string name="err_update_timeout">No answer about the update. Check the connection and open this screen again.</string>
+    <string name="err_update_failed">The update failed. Details on the Pi: journalctl -u pimote-update</string>
     <string name="lock_title">Unlock pimote</string>
     <string name="lock_subtitle">Fingerprint or screen lock</string>
     <string name="lock_button">Unlock</string>

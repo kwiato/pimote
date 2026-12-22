@@ -25,6 +25,12 @@ type Server struct {
 	allow []*net.IPNet
 	logMu sync.Mutex
 	log   []LogEntry
+	jobMu sync.Mutex
+	job   *job // the command in progress, nil = none
+
+	failure *JobFailure // how the last job ended, if badly
+
+	latest latestCache
 }
 
 type LogEntry struct {
@@ -37,26 +43,54 @@ type LogEntry struct {
 
 func validAction(a string) bool { return a == "wake" || a == "sleep" || a == "poweroff" }
 
+// ready tells whether the action can be sent at all. A key must never go to a
+// PC that is asleep or off: the gadget takes the report anyway and keeps it, and
+// the PC gets it on waking up, so a "sleep" sent to a sleeping PC would put it
+// back to sleep the next time it is turned on.
+func (s *Server) ready(action string) error {
+	if action == "wake" {
+		if s.cfg.PCMac == "" {
+			return errNoMAC
+		}
+		return nil
+	}
+	if !fileExists(hidPowerDev) {
+		return errNoHID
+	}
+	for range 2 { // a single ping may get lost
+		if st := readStatus(s.cfg).State; st != "sleep" && st != "off" {
+			return nil
+		}
+	}
+	return errPCOff
+}
+
 // doAction is the one place that wakes or sleeps the PC (API, schedule, CLI).
 func (s *Server) doAction(action, origin string) error {
-	var err error
-	switch action {
-	case "wake":
-		err = sendWake(s.cfg)
-	case "sleep":
-		err = pressPower(bitSleep)
-	case "poweroff":
-		err = pressPower(bitPowerDown)
-	default:
-		err = errors.New("unknown_action")
+	err := s.ready(action)
+	if err == nil {
+		switch action {
+		case "wake":
+			err = sendWake(s.cfg)
+		case "sleep":
+			err = pressPower(bitSleep)
+		case "poweroff":
+			err = pressPower(bitPowerDown)
+		default:
+			err = errors.New("unknown_action")
+		}
 	}
+	s.record(action, origin, err)
+	return err
+}
+
+func (s *Server) record(action, origin string, err error) {
 	e := LogEntry{Time: time.Now(), Action: action, Origin: origin, OK: err == nil}
 	if err != nil {
 		e.Detail = err.Error()
 	}
 	s.addLog(e)
 	log.Printf("%s by %s: ok=%v %s", action, origin, err == nil, e.Detail)
-	return err
 }
 
 func (s *Server) addLog(e LogEntry) {
@@ -75,12 +109,15 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("GET /api/status", s.authed(s.status))
 	mux.HandleFunc("POST /api/action/{action}", s.authed(s.action))
+	mux.HandleFunc("POST /api/cancel", s.authed(s.cancel))
 	mux.HandleFunc("GET /api/schedule", s.authed(s.getSchedule))
 	mux.HandleFunc("PUT /api/schedule", s.authed(s.putSchedule))
 	mux.HandleFunc("GET /api/devices", s.authed(s.devices))
 	mux.HandleFunc("DELETE /api/devices/{id}", s.authed(s.revoke))
 	mux.HandleFunc("POST /api/logout", s.authed(s.logout))
 	mux.HandleFunc("GET /api/log", s.authed(s.getLog))
+	mux.HandleFunc("GET /api/update", s.authed(s.getUpdate))
+	mux.HandleFunc("POST /api/update", s.authed(s.postUpdate))
 	return s.guard(mux)
 }
 
@@ -197,24 +234,44 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request, _ Token) {
-	writeJSON(w, http.StatusOK, readStatus(s.cfg))
+	st := readStatus(s.cfg)
+	st.Job, st.Failure = s.currentJob(), s.lastFailure(st.State)
+	writeJSON(w, http.StatusOK, st)
 }
 
+// action answers once the command is sent, or with ?delay=N (seconds) at once;
+// until then POST /api/cancel stops it.
 func (s *Server) action(w http.ResponseWriter, r *http.Request, t Token) {
 	a := r.PathValue("action")
 	if !validAction(a) {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "unknown_action"})
 		return
 	}
-	if err := s.doAction(a, t.Name); err != nil {
+	var delay time.Duration
+	if q := r.URL.Query().Get("delay"); q != "" {
+		n, err := strconv.Atoi(q)
+		if err != nil || n < 0 || n > int(maxDelay/time.Second) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_delay"})
+			return
+		}
+		delay = time.Duration(n) * time.Second
+	}
+	j, err := s.startJob(a, t.Name, delay)
+	if err != nil {
 		code := http.StatusBadGateway
-		if errors.Is(err, errNoMAC) || errors.Is(err, errNoHID) {
+		if errors.Is(err, errNoMAC) || errors.Is(err, errNoHID) || errors.Is(err, errBusy) {
 			code = http.StatusConflict
 		}
-		writeJSON(w, code, map[string]any{"ok": false, "error": err.Error()})
+		writeJSON(w, code, map[string]any{"ok": false, "error": err.Error(), "job": j})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j})
+}
+
+// cancel: "sent" tells whether the command had already gone out to the PC.
+func (s *Server) cancel(w http.ResponseWriter, r *http.Request, t Token) {
+	j := s.cancelJob(t.Name)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": j, "sent": j != nil && j.Phase == phaseSent})
 }
 
 func (s *Server) getSchedule(w http.ResponseWriter, r *http.Request, _ Token) {
