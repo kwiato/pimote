@@ -23,6 +23,9 @@ object Pc {
     /** How long a tap on a widget or the tile, which ask nothing, can still be cancelled in the app. */
     const val UNDO_S = 10
 
+    /** Busy.action while [toggle] asks for the state; never sent to the Pi. */
+    const val CHECK = "check"
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _changes = MutableStateFlow(0)
@@ -43,13 +46,48 @@ object Pc {
         return true
     }
 
+    /**
+     * The one-button tile and widget: on or sleep, whichever the PC needs now.
+     * Asks the Pi first, because the state in Store can be half an hour old. With
+     * no answer nothing is sent. Returns false when a command is already in progress.
+     */
+    fun toggle(context: Context): Boolean {
+        val app = context.applicationContext
+        if (!claim(Store(app), CHECK, 0)) return false
+        publish(app)
+        scope.launch { checkAndSend(app) }
+        FollowJob.schedule(app)
+        return true
+    }
+
+    private suspend fun checkAndSend(context: Context) {
+        val store = Store(context)
+        val status = status(context).getOrElse {
+            store.busy = null
+            store.lastError = (it as? ApiException)?.code ?: "other"
+            publish(context)
+            return
+        }
+        // Someone else's command is in progress on the Pi, and shown by now: the tap is dropped.
+        if (status.job != null) return
+        val action = toggleAction(status.state)
+        val delayS = if (action == "sleep") UNDO_S else 0
+        store.lastError = null
+        store.busy = sending(action, delayS)
+        publish(context)
+        send(context, action, delayS)
+    }
+
     @Synchronized
     private fun claim(store: Store, action: String, delayS: Int): Boolean {
         if (store.busy != null) return false
         store.lastError = null
-        store.busy = Busy(action, if (delayS > 0) "waiting" else "sent", System.currentTimeMillis() + SEND_MS, local = true)
+        store.busy = sending(action, delayS)
         return true
     }
+
+    private fun sending(action: String, delayS: Int) =
+        Busy(action, if (delayS > 0) "waiting" else "sent", System.currentTimeMillis() + SEND_MS, local = true)
 
     private suspend fun send(context: Context, action: String, delayS: Int) {
         val store = Store(context)
@@ -101,12 +139,20 @@ object Pc {
 
     private fun PcJob.toBusy() = Busy(action, phase, System.currentTimeMillis() + leftMs)
 
-    /** What a one-button tile or widget does next. */
-    fun toggleAction(store: Store): String = if (store.lastStatus?.state == "on") "sleep" else "wake"
+    /** What a one-button tile or widget does to a PC in this state. */
+    fun toggleAction(state: String): String = if (state == "on") "sleep" else "wake"
+
+    /** Whether the tile and the one-button widget show the PC as on; a check in progress keeps the last look. */
+    fun looksOn(store: Store): Boolean = when (shownState(store)) {
+        "on", "waking" -> true
+        "checking" -> store.lastStatus?.state == "on"
+        else -> false
+    }
 
     /** The state to show: the command in progress, otherwise the last known one. */
     fun shownState(store: Store): String = store.busy?.let {
         when (it.action) {
+            CHECK -> "checking"
             "wake" -> "waking"
             "sleep" -> if (it.waiting) "sleep_soon" else "sleeping"
             else -> if (it.waiting) "stop_soon" else "stopping"

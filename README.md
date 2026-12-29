@@ -77,7 +77,8 @@ Remove: `sudo ./uninstall.sh` (`--purge` also deletes settings and password).
 Polish): the PC state, Turn on / Sleep / Power off, the schedule, logged-in
 devices, a Tailscale hint when the VPN is off, and an optional fingerprint lock.
 Also a Quick Settings tile and two home-screen widgets (state with buttons, and
-a one-button toggle). A tap there shows at once that it is being carried out, and
+a one-button toggle). The toggle and the tile first ask the Pi whether the PC is
+on, and send nothing when it does not answer. A tap there shows at once that it is being carried out, and
 more taps do nothing until it is done. Sleep from a widget or the tile is sent
 after 10 seconds; until then the X in the app cancels it. Each push to `master` that changes the app publishes a
 signed APK as an `app-v0.1.N` release; in Obtainium add this repo and filter

@@ -163,17 +163,19 @@ fun BusyCard(busy: Busy, onCancel: () -> Unit) {
                     },
                     style = MaterialTheme.typography.titleMedium,
                 )
-                Text(
-                    stringResource(
-                        when {
-                            busy.local -> R.string.job_sending
-                            busy.waiting -> R.string.job_can_cancel
-                            busy.action == "wake" -> R.string.job_until_ping
-                            else -> R.string.job_until_no_ping
-                        }
-                    ),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (busy.action != Pc.CHECK) {
+                    Text(
+                        stringResource(
+                            when {
+                                busy.local -> R.string.job_sending
+                                busy.waiting -> R.string.job_can_cancel
+                                busy.action == "wake" -> R.string.job_until_ping
+                                else -> R.string.job_until_no_ping
+                            }
+                        ),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             // Until the Pi confirms the command there is nothing to cancel there.
             IconButton(onCancel, enabled = !busy.local) {

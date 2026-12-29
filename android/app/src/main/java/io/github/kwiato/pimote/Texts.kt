@@ -7,6 +7,7 @@ fun stateText(c: Context, state: String): String = c.getString(
         "on" -> R.string.pc_state_on
         "sleep" -> R.string.pc_state_sleep
         "off" -> R.string.pc_state_off
+        "checking" -> R.string.pc_state_checking
         "waking" -> R.string.pc_state_waking
         "sleeping" -> R.string.pc_state_sleeping
         "stopping" -> R.string.pc_state_stopping
@@ -53,6 +54,7 @@ fun shortText(c: Context, store: Store): String = when (store.lastError.takeIf {
 
 fun actionText(c: Context, action: String): String = c.getString(
     when (action) {
+        Pc.CHECK -> R.string.pc_state_checking
         "wake" -> R.string.action_wake
         "sleep" -> R.string.action_sleep
         else -> R.string.action_poweroff

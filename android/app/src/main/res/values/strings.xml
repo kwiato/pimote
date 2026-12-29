@@ -13,6 +13,7 @@
     <string name="pc_state_on">On</string>
     <string name="pc_state_sleep">Asleep</string>
     <string name="pc_state_off">Off</string>
+    <string name="pc_state_checking">Checking…</string>
     <string name="pc_state_waking">Turning on…</string>
     <string name="pc_state_sleeping">Going to sleep…</string>
     <string name="pc_state_stopping">Shutting down…</string>

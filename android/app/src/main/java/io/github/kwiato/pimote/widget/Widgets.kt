@@ -63,9 +63,8 @@ object Widgets {
         val store = Store(context)
         val state = Pc.shownState(store)
         val busy = store.busy != null
-        val on = state == "on" || state == "waking"
         return RemoteViews(context.packageName, R.layout.widget_toggle).apply {
-            setImageViewResource(R.id.t_icon, if (on) R.drawable.ic_power else R.drawable.ic_bedtime)
+            setImageViewResource(R.id.t_icon, if (Pc.looksOn(store)) R.drawable.ic_power else R.drawable.ic_bedtime)
             setInt(R.id.t_bg, "setColorFilter", dotColor(state))
             setViewVisibility(R.id.t_progress, if (busy) View.VISIBLE else View.GONE)
             setTextViewText(R.id.t_label, if (store.loggedIn) shortText(context, store) else context.getString(R.string.widget_log_in_short))
@@ -132,7 +131,7 @@ private fun refreshInBackground(r: BroadcastReceiver, context: Context) {
 /**
  * Taps on widget buttons. Must return at once: Android delivers broadcasts one
  * by one, so taps made while one is still being handled would pile up and run
- * later. Taps during a command are dropped by Pc.start.
+ * later. Taps during a command are dropped by Pc.start and Pc.toggle.
  */
 class WidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -141,12 +140,11 @@ class WidgetActionReceiver : BroadcastReceiver() {
             Widgets.updateAll(context)
             return
         }
-        val action = when (intent.action) {
-            Widgets.ACTION_WAKE -> "wake"
-            Widgets.ACTION_SLEEP -> "sleep"
-            Widgets.ACTION_TOGGLE -> Pc.toggleAction(store)
-            else -> return refreshInBackground(this, context)
+        when (intent.action) {
+            Widgets.ACTION_WAKE -> Pc.start(context, "wake")
+            Widgets.ACTION_SLEEP -> Pc.start(context, "sleep", Pc.UNDO_S)
+            Widgets.ACTION_TOGGLE -> Pc.toggle(context)
+            else -> refreshInBackground(this, context)
         }
-        Pc.start(context, action, if (action == "sleep") Pc.UNDO_S else 0)
     }
 }

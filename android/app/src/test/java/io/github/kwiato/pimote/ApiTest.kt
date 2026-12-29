@@ -21,6 +21,11 @@ class ApiTest {
         assertEquals(true, s.hasMac)
     }
 
+    @Test fun togglePicksActionFromState() {
+        assertEquals("sleep", Pc.toggleAction("on"))
+        for (s in listOf("sleep", "off", "unknown")) assertEquals("wake", Pc.toggleAction(s))
+    }
+
     @Test fun parsesJob() {
         val s = json.decodeFromString<PcStatus>("""{"state":"on","job":{"id":"x","action":"sleep","origin":"phone","phase":"waiting","left_ms":8200},"failure":null}""")
         assertEquals(PcJob("sleep", "waiting", 8200), s.job)

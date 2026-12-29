@@ -38,8 +38,7 @@ class PcTileService : TileService() {
             unlockAndRun { onClick() }
             return
         }
-        val action = Pc.toggleAction(store)
-        Pc.start(this, action, if (action == "sleep") Pc.UNDO_S else 0)
+        Pc.toggle(this)
     }
 
     override fun onDestroy() {
@@ -63,8 +62,7 @@ class PcTileService : TileService() {
     private fun draw() {
         val tile = qsTile ?: return
         val store = Store(this)
-        val state = Pc.shownState(store)
-        val on = state == "on" || state == "waking"
+        val on = Pc.looksOn(store)
         tile.label = getString(R.string.tile_label)
         tile.icon = Icon.createWithResource(this, if (on) R.drawable.ic_power else R.drawable.ic_bedtime)
         tile.state = when {

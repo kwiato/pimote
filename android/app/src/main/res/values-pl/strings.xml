@@ -12,6 +12,7 @@
     <string name="pc_state_on">Włączony</string>
     <string name="pc_state_sleep">Uśpiony</string>
     <string name="pc_state_off">Wyłączony</string>
+    <string name="pc_state_checking">Sprawdzam…</string>
     <string name="pc_state_waking">Włącza się…</string>
     <string name="pc_state_sleeping">Zasypia…</string>
     <string name="pc_state_stopping">Wyłącza się…</string>
