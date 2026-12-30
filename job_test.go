@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -13,27 +14,39 @@ import (
 
 // fakePC answers pings while on and collects the key reports sent to it.
 type fakePC struct {
-	on   atomic.Bool
-	keys *os.File
+	on            atomic.Bool
+	power, typing int // fds: the power keys and the ordinary keyboard
 }
 
-func (p *fakePC) reports() []byte {
+func readAll(fd int) []byte {
 	b := make([]byte, 64)
-	n, _ := syscall.Read(int(p.keys.Fd()), b)
+	n, _ := syscall.Read(fd, b)
 	return b[:max(n, 0)]
+}
+
+func (p *fakePC) reports() []byte { return readAll(p.power) }
+
+func fakeHID(t *testing.T, name string) (path string, fd int) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), name)
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { syscall.Close(fd) })
+	return path, fd
 }
 
 func newFakePC(t *testing.T) *fakePC {
 	t.Helper()
-	hidPowerDev = filepath.Join(t.TempDir(), "hidg1")
-	if err := syscall.Mkfifo(hidPowerDev, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	fd, err := syscall.Open(hidPowerDev, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := &fakePC{keys: os.NewFile(uintptr(fd), "hidg1")}
+	p := &fakePC{}
+	oldKeys, oldScreen := hidKeysDev, screenOn
+	hidPowerDev, p.power = fakeHID(t, "hidg1")
+	hidKeysDev, p.typing = fakeHID(t, "hidg0")
+	screenOn = 10 * time.Millisecond
 	p.on.Store(true)
 	udc := filepath.Join(t.TempDir(), "state")
 	_ = os.WriteFile(udc, []byte("configured\n"), 0o600) // as measured, also asleep
@@ -42,7 +55,7 @@ func newFakePC(t *testing.T) *fakePC {
 	udcGlob, settlePoll = udc, 10*time.Millisecond
 	t.Cleanup(func() {
 		pingHost, udcGlob, settlePoll = oldPing, oldUDC, oldPoll
-		p.keys.Close()
+		hidKeysDev, screenOn = oldKeys, oldScreen
 	})
 	return p
 }
@@ -157,6 +170,52 @@ func TestNoKeyToSleepingPC(t *testing.T) {
 	}
 	if r := pc.reports(); len(r) != 0 {
 		t.Fatalf("keys sent: %x", r)
+	}
+}
+
+// The reported bug: with its screen off the PC used up the Sleep key to turn the
+// screen on, and stayed on.
+func TestScreenWokenBeforeKey(t *testing.T) {
+	shift := []byte{modShift, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+	for action, bit := range map[string]byte{"sleep": bitSleep, "poweroff": bitPowerDown} {
+		pc, s, _ := jobServer(t)
+		screenOn = 300 * time.Millisecond
+		done := make(chan error, 1)
+		go func() { done <- s.doAction(action, "cli") }()
+		var typed []byte
+		for i := 0; i < 200 && len(typed) < len(shift); i++ {
+			time.Sleep(5 * time.Millisecond)
+			typed = append(typed, readAll(pc.typing)...)
+		}
+		if !bytes.Equal(typed, shift) {
+			t.Fatalf("%s: typed before the key: %x", action, typed)
+		}
+		if r := pc.reports(); len(r) != 0 {
+			t.Fatalf("%s: key sent while the screen was still turning on: %x", action, r)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		if r := pc.reports(); !bytes.Equal(r, []byte{bit, 0}) {
+			t.Fatalf("%s: keys sent: %x", action, r)
+		}
+	}
+}
+
+func TestScreenWakeIsOptional(t *testing.T) {
+	pc, s, _ := jobServer(t)
+	if err := s.doAction("wake", "cli"); err != nil {
+		t.Fatal(err)
+	}
+	if r := readAll(pc.typing); len(r) != 0 {
+		t.Fatalf("wake typed %x", r)
+	}
+	hidKeysDev = filepath.Join(t.TempDir(), "missing")
+	if err := s.doAction("sleep", "cli"); err != nil {
+		t.Fatal(err)
+	}
+	if r := pc.reports(); !bytes.Equal(r, []byte{bitSleep, 0}) {
+		t.Fatalf("without a keyboard, keys sent: %x", r)
 	}
 }
 

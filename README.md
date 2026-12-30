@@ -99,6 +99,10 @@ first or does nothing; set it to "shut down" in the desktop's power settings
 `HandlePowerKey=poweroff` in `/etc/systemd/logind.conf`; Windows: Power Options →
 "When I press the power button").
 
+Before either key the Pi taps Shift and waits two seconds. With the screen off,
+KDE uses up the first key to turn the screen on, so Sleep alone would do nothing
+else.
+
 | PC state | Turn on (WoL) | Status shows |
 |---|---|---|
 | S3 sleep | yes | asleep (no ping, USB still linked) |

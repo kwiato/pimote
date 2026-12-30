@@ -69,6 +69,12 @@ func (s *Server) ready(action string) error {
 func (s *Server) doAction(action, origin string) error {
 	err := s.ready(action)
 	if err == nil {
+		if action != "wake" {
+			// Not worth giving up for: with the screen on, the key works without it.
+			if e := wakeScreen(); e != nil {
+				log.Printf("%s by %s: could not wake the screen first: %v", action, origin, e)
+			}
+		}
 		switch action {
 		case "wake":
 			err = sendWake(s.cfg)
